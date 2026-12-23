@@ -399,7 +399,8 @@ function hasAi() { return AIS.some(function (a) { return key(a.key); }); }
 function ai(prompt, text, s) {
   const store = PropertiesService.getScriptProperties(), said = [];
   const mainKey = (AIS.filter(function (a) { return key(a.key); })[0] || {}).key;
-  for (const a of DEEP ? AIS.slice().reverse() : AIS) {
+  const slow = function (a) { return Number(store.getProperty('SLOW_' + a.key) || 0) > Date.now() ? 1 : 0; }; // one that hung lately goes last
+  for (const a of (DEEP ? AIS.slice().reverse() : AIS.slice()).sort(function (x, y) { return slow(x) - slow(y); })) {
     if (!key(a.key)) continue;
     const chosen = a.key === mainKey && String(s['AI model'] || '').trim(), label = KEYS[a.key].split(' ')[0];
     const list = modelsOf(a, chosen);
@@ -407,10 +408,11 @@ function ai(prompt, text, s) {
     for (const model of list) {
       const rest = 'REST_' + a.key + '_' + model;
       if (Number(store.getProperty(rest) || 0) > Date.now()) { said.push(label + ' is resting'); continue; }
+      const asked = Date.now(), late = function () { if (Date.now() - asked < 40000) return false; store.setProperty('SLOW_' + a.key, String(Date.now() + 900000)); return true; };
       try {
         const r = UrlFetchApp.fetch(a.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + key(a.key) },
           payload: JSON.stringify(Object.assign({ model: model, temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: prompt }, { role: 'user', content: text }] }, QUOTA !== null && /gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {})) });
-        const code = r.getResponseCode();
+        const code = r.getResponseCode(), hung = late();
         if (code === 200) {
           const out = JSON.parse(r.getContentText()).choices[0].message.content, got = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
           if (got && typeof got === 'object') return got;
@@ -420,7 +422,8 @@ function ai(prompt, text, s) {
         if (code === 404) { gone++; store.setProperty(rest, String(Date.now() + 864e5)); }
         if (code >= 500) store.setProperty(rest, String(Date.now() + 120000)); // overloaded: leave it alone for two minutes
         if (code === 429) { const h = r.getHeaders() || {}, wait = parseFloat(h['retry-after'] || h['Retry-After']); store.setProperty(rest, String(Date.now() + Math.min(Math.max(wait > 0 ? wait : 60, 2), 21600) * 1000)); } // busy: the next model takes over
-      } catch (e) { said.push(label + ' sent an unreadable answer'); console.log(a.key + ' ' + model + ': ' + e.message); }
+        if (hung) { said.push(label + ' is slow'); break; } // its other models would hang too
+      } catch (e) { said.push(label + ' sent an unreadable answer'); console.log(a.key + ' ' + model + ': ' + e.message); if (late()) { said.push(label + ' is slow'); break; } }
     }
     if (gone && gone === list.length) findModels(a);
   }
@@ -1497,7 +1500,7 @@ function writeReport(book, s, row, notes, step, begin) {
   if (!mine.length) return { error: 'I found no public page that is clearly about ' + x.name + ', so there is nothing solid to report yet.' };
   step('Asking the AI for the facts');
   const show = function (list) { return list.map(function (p) { return '[' + p.n + '] ' + p.text; }).join('\n\n').slice(0, 14000); }, head = 'COMPANY: ' + x.name + (x.about ? '\nKNOWN AS: ' + x.about : '') + (x.sector ? '\nSECTOR: ' + [x.sector, x.subsector].join(' ') : '');
-  const wait = begin + 30000; // leaves time to save
+  const wait = begin + 30000, inTime = function () { return Date.now() - begin < 270000; }; // leaves time to save, as Google stops a script after 6 minutes
   const facts = aiPatiently('You write the fact part of an investment report on an Indian startup.' + PAGE_RULES +
     ' Return JSON: {"field": "what market it is in, 3 to 6 words, for a web search", "lookup": ["names of up to 5 companies in India that you think sell the same thing to the same customers, to be checked on the web"], "about": [], "team": [], "money": [], "traction": []}. Each list holds up to 4 objects like {"text": "one fact, at most 30 words", "src": [1]}. "about" is the product and who pays for it, "team" the founders and their past, "money" the rounds, investors, valuation, revenue and loss with their years, "traction" customers, growth and partners.',
     head + '\n\nPAGES\n' + show(mine), s, notes, null, wait);
@@ -1520,7 +1523,7 @@ function writeReport(book, s, row, notes, step, begin) {
   if (lookup.length) take(search(lookup.join(' ') + ' ' + topic + ' India', 0, notes, { full: true, many: 8 }), world, function (l) { return lookup.some(function (n) { return named(l, n); }); }, 8);
   take(search('companies like ' + x.name + ' ' + topic + ' India', 0, notes, { full: true, many: 8 }), world, function (l) { return /\b(?:raised|startup|compet\w+|rival|founded|platform|offers|provides)\b/i.test(l); }, 11);
   take(search(topic + ' India regulation RBI SEBI IRDAI rules 2026', 0, notes, { full: true, many: 6 }), world, function (l) { return /\b(?:RBI|SEBI|IRDAI|DPDP|MeitY|licen[cs]e|regulat\w+|guidelines?|Act|rules?|compliance)\b/.test(l); }, 14);
-  const wide = !world.length ? null : aiPatiently('You write the market part of an investment report on an Indian startup.' + PAGE_RULES +
+  const wide = !world.length || !inTime() ? null : aiPatiently('You write the market part of an investment report on an Indian startup.' + PAGE_RULES +
     ' Return JSON: {"market": [], "rivals": [], "rules": []}. "market" holds up to 4 objects {"text": "the name of the market, then its size, growth or demand in India, with the year", "src": [1]}. Say in every line which market the number is for, and leave out a number for a much wider or a different market. "rivals" holds up to 5 competitors named on the pages: companies that sell the same kind of product to the same kind of customer in India, {"name": "...", "text": "what it sells, at most 25 words", "src": [1]}. A supplier, a customer, an investor, a regulator, or a company that only appears in an unrelated headline is not a competitor. Leave the list empty rather than add a weak one. "rules" holds up to 3 objects {"text": "a rule that affects this business", "src": [1]}.',
     head + '\nMARKET: ' + topic + '\n\nPAGES\n' + show(world), s, notes, null, wait);
   if (wide) {
@@ -1535,7 +1538,7 @@ function writeReport(book, s, row, notes, step, begin) {
   out.sums = sums(x, out);
 
   step('Weighing the risks');
-  const known = reportText(out), judge = aiPatiently('You are a careful venture capital analyst in India, writing the opinion part of a report. Use only the FACTS. Use no number that isn\'t in them. Missing facts are a reason to ask, not to reject. Money raised is not revenue. ' +
+  const known = reportText(out), judge = !inTime() ? null : aiPatiently('You are a careful venture capital analyst in India, writing the opinion part of a report. Use only the FACTS. Use no number that isn\'t in them. Missing facts are a reason to ask, not to reject. Money raised is not revenue. ' +
     'If the arithmetic shows a price of more than 20 times yearly revenue, name that as a Money risk. Use High only for something that could sink the company or lose the investment. ' +
     'Return JSON: {"rivals": ["names from Competitors that really sell the same kind of thing to the same customers"], "view": "Meet, Watch or Skip", "why": "the reason, 2 or 3 short sentences", "good": ["up to 3 reasons to be interested"], "risks": [{"kind": "Market, Execution, Money, Rules or Exit", "level": "High, Medium or Low", "text": "at most 30 words"}], "asks": ["5 sharp questions for the founder"]}. Give 4 or 5 risks, the most serious first.', 'FACTS\n' + known, s, notes, null, wait);
   if (judge) {
