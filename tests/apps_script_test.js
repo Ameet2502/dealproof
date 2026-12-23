@@ -23,7 +23,7 @@ class Tab {
 }
 
 function world(opts = {}) {
-  const tabs = {}, props = { ...(opts.keys || {}) }, mail = [], asked = [], triggers = [], slept = [], cached = {};
+  const tabs = {}, props = { LAST_BACKUP: String(Date.now()), ...(opts.keys || {}) }, mail = [], asked = [], triggers = [], slept = [], cached = {};
   const book = { getSheetByName: n => tabs[n] || null, insertSheet: n => (tabs[n] = new Tab()), setSpreadsheetTimeZone() {}, getUrl: () => 'https://docs.google.com/spreadsheets/d/x' };
   const res = (c, t, h) => ({ getHeaders: () => h || {}, getResponseCode: () => c, getContentText: () => (typeof t === 'string' ? t : JSON.stringify(t)) });
   const each = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
@@ -39,7 +39,7 @@ function world(opts = {}) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getOAuthToken: () => 'google', getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-    Utilities: { Charset: { UTF_8: 'utf8' }, computeHmacSha256Signature: (t, k) => [...require('crypto').createHmac('sha256', k).update(t).digest()], unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
+    Utilities: { newBlob: (data, type, name) => ({ data, type, name }), zip: (parts, name) => ({ parts, name }), Charset: { UTF_8: 'utf8' }, computeHmacSha256Signature: (t, k) => [...require('crypto').createHmac('sha256', k).update(t).digest()], unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
     UrlFetchApp: { fetch: (u, o) => { asked.push(u); return opts.web(u, o || {}, res); } },
   };
@@ -431,6 +431,30 @@ const tests = {
     assert.equal(sector('Healthcare startup Zoomedo raises pre-seed round led by Utkarsh Classes founders', 'The education group backed it. Education is its main business.'), 'Health software');
     assert.equal(sector('Solar-financing platform Metafin raises Rs 150 Cr', 'Metafin provides financing solutions for rooftop solar panels and electric vehicles. It may add insurance.'), 'Lending');
     for (const t of ['PhonePe gets SEBI nod for IPO worth Rs 12,000 crore', 'Peak XV raises $1.3 billion for new India fund', 'Indian Startups Raised About $410 Mn This Week', 'Acko Faces \u20b98.24 Cr Claim From Coverfox Ahead Of IPO', "Here's how Soket AI raised $23 Mn seed", 'Deeptech\u2019s Gravity Check, Traya Nets \u20b9500 Cr & More', 'Karnataka invests Rs 500 crore in roads']) assert.equal(f(t), null, t);
+  },
+  'tells a monitor if the morning run is late, and nothing private'() {
+    const w = world({ web, keys: { GROQ_API_KEY: 'secret-groq' } }); w.box.setup(); w.box.savePasscode('correct horse battery');
+    const get = () => JSON.parse(w.box.doGet().text), post = o => JSON.parse(w.box.doPost({ postData: { contents: typeof o === 'string' ? o : JSON.stringify(o) } }).text);
+    assert.deepEqual({ ...get(), about: 0 }, { ok: true, version: get().version, last: '', failed: false, ai: true, search: false, about: 0 }); assert.match(get().version, /^\d+\.\d+\.\d+$/);
+    w.props.LAST_SENT = '2026-12-23'; assert.equal(post({ do: 'health' }).last, '2026-12-23'); assert(!/secret|example\.com|Fintech/.test(w.box.doGet().text));
+    assert.match(post('x'.repeat(20001)).error, /too long/); assert.match(post('not json').error, /passcode/); assert(w.box.doPost(undefined).text.includes('passcode'), 'an empty call is harmless');
+    for (let i = 0; i < 10; i++) post({ do: 'signin', passcode: 'wrong' }); assert.match(w.tabs.Log.rows.at(-1)[1], /closed for 15 minutes/);
+  },
+  'tries again after a morning run that stops, then says so'() {
+    const w = world({ web, mailDown: true }); w.box.setup(); w.tabs.Settings.rows.find(r => r[0] === 'Weekly backup email')[1] = 'NO';
+    assert.throws(() => w.box.daily(), /mail down/); assert.equal(w.triggers.filter(t => t === 'retry').length, 1); assert(JSON.parse(w.box.doGet().text).failed);
+    const v = world({ web }); v.box.setup(); const run = v.box.gather; v.box.gather = () => { throw new Error('feeds are down'); };
+    assert.throws(() => v.box.daily(), /feeds are down/); assert.equal(v.mail.length, 0); assert.throws(() => v.box.retry(), /feeds are down/);
+    assert.match(v.mail[0].subject, /failed twice/); assert.equal(v.mail[0].to, 'me@example.com'); assert(!v.triggers.includes('retry'), 'no endless tries'); assert(v.triggers.includes('daily'), 'tomorrow still runs');
+    v.box.gather = run; v.box.retry(); assert(!JSON.parse(v.box.doGet().text).failed); assert.equal(v.mail.length, 2); v.box.daily(); assert.equal(v.mail.length, 2, 'one email a day');
+  },
+  'emails the owner a backup once a week, without keys'() {
+    const w = world({ web, keys: { GROQ_API_KEY: 'secret-groq', LAST_BACKUP: '0' } }); w.box.setup(); w.box.savePasscode('correct horse battery'); w.tabs.Settings.rows.find(r => r[0] === 'Send to')[1] = 'team@example.com';
+    w.tabs.Startups.rows.push(['2026-12-23', 'Quote "Demo", Ltd', '=HYPERLINK("x")', 'Fintech']); w.box.daily();
+    const b = w.mail.find(m => /backup/.test(m.subject)); assert.equal(b.to, 'me@example.com', 'never to Send to'); const all = b.attachments[0].parts, csv = all.find(f => f.name === 'Startups.csv').data;
+    assert(csv.includes('"Quote ""Demo"", Ltd"') && csv.includes('"\'=HYPERLINK(""x"")"'), csv.slice(-300)); assert.equal(all.length, 9); assert(!/secret-groq|correct horse/.test(JSON.stringify(b)));
+    const n = w.mail.length; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'not again the same day'); assert(w.mail.length > n);
+    w.props.LAST_BACKUP = '0'; w.tabs.Settings.rows.find(r => r[0] === 'Weekly backup email')[1] = 'NO'; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'off means off');
   },
 };
 let bad = 0;

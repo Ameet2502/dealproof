@@ -1,0 +1,18 @@
+name: Correct or remove an entry
+description: A fact on the VC Daily page is wrong, or you want an entry about your company taken off.
+title: "Correction: "
+labels: [correction]
+body:
+  - type: markdown
+    attributes: {value: "This message is public. Give nothing private."}
+  - type: input
+    id: company
+    attributes: {label: Company name}
+    validations: {required: true}
+  - type: textarea
+    id: wrong
+    attributes: {label: "What is wrong, and what should it say?"}
+    validations: {required: true}
+  - type: input
+    id: source
+    attributes: {label: A public page that shows the right fact}

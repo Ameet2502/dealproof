@@ -5,8 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VC Daily</title>
 <meta name="description" content="New Indian startups, venture news and openings, found every morning.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#7a1b2b">
+<meta property="og:title" content="VC Daily">
+<meta property="og:description" content="New Indian startups, venture news and openings, found every morning. Every fact links to its source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ameet2502.github.io/dealproof/live/">
+<link rel="canonical" href="https://ameet2502.github.io/dealproof/live/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%237a1b2b'/%3E%3Cpath d='M8 9h16M8 16h16M8 23h9' stroke='%23d9a441' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -18,9 +24,11 @@
 <div class="desk">
   <main id="main">
     <p id="state" role="status">Loading the latest startups</p>
+    <noscript><p>This page needs JavaScript to show the startups. <a href="board.json">Open the plain data</a> instead.</p></noscript>
     <div id="board" hidden>
       <h1 id="head"></h1>
       <p class="soft" id="sub"></p>
+      <p class="note" id="stale" role="status" hidden></p>
       <nav class="tabs" aria-label="Sections"><button data-go="startups">Startups</button><button data-go="news">News</button><button data-go="openings">Openings</button><button data-go="chat" class="phone">Chat</button><button data-go="keys" id="keytab" hidden>Keys</button></nav>
       <section data-page="startups" aria-label="Startups">
         <form class="tools" id="tools" aria-label="Filters">
@@ -57,7 +65,7 @@
     <form id="enter"><p id="gate">With the passcode, the chat can also search the web and change this list.</p><label>Passcode<input id="pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="main">Sign in</button><p class="bad" id="wrong" role="alert"></p></form></details>
   </aside>
 </div>
-<footer>Found in public news and search results. Open the source before you rely on a line. AI views are opinions. This is not investment advice.</footer>
+<footer>Found in public news and search results. Open the source before you rely on a line. AI views are opinions. This is not investment advice. <a href="about.html">About, privacy and corrections</a></footer>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

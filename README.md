@@ -1,5 +1,9 @@
 # DealProof
 
+[![Publish](https://github.com/Ameet2502/dealproof/actions/workflows/pages.yml/badge.svg)](https://github.com/Ameet2502/dealproof/actions/workflows/pages.yml) [![Health check](https://github.com/Ameet2502/dealproof/actions/workflows/health.yml/badge.svg)](https://github.com/Ameet2502/dealproof/actions/workflows/health.yml) [![Security](https://github.com/Ameet2502/dealproof/actions/workflows/security.yml/badge.svg)](https://github.com/Ameet2502/dealproof/actions/workflows/security.yml)
+
+**[Open the live page](https://ameet2502.github.io/dealproof/live/)**, [the demo with invented companies](https://ameet2502.github.io/dealproof/), [how to run it](docs/OPERATIONS.md) and [security](SECURITY.md).
+
 A team of agents for venture capital in India. Every day it finds startups in your sectors, researches them, scores them and mails you the best ones with the founders, the round and any public accounts or deck. It also checks decks, drafts emails, watches your portfolio and finds investors for your own fund.
 
 It runs on your own accounts and keys, with any AI model. Every decision and every email to a founder or investor waits for a person. DealProof is a working name.

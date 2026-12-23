@@ -1,0 +1,19 @@
+name: Health check
+# Looks at the live page and its backend from outside, four times a day. When something is wrong the run fails and GitHub emails the owner.
+on:
+  schedule: [{cron: "50 4,10,16,22 * * *"}] # 10:20, 16:20, 22:20 and 4:20 in India
+  workflow_dispatch:
+permissions: {contents: read, actions: write}
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: {node-version: "22"}
+      - run: node tools/check_live.mjs
+      # GitHub switches off schedules in public repositories after 60 days without activity. This keeps them on.
+      - if: always() && github.event_name == 'schedule'
+        run: for w in health.yml pages.yml security.yml; do gh workflow enable $w --repo "$GITHUB_REPOSITORY"; done
+        env: {GH_TOKEN: "${{ github.token }}"}

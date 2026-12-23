@@ -10,6 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
+const VERSION = '1.0.0'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 8;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -50,6 +51,7 @@ const DEFAULTS = [
   ['Read Tracxn files from Drive', 'YES', 'Each morning, puts companies from new Tracxn exports in your Drive on My list. NO turns it off'],
   ['Public page', 'YES', 'YES lets anyone with the link see the dashboard. NO asks everyone for the passcode'],
   ['Visitor questions per day', 20, 'How many questions people without the passcode can ask on your page, all together. They can only ask, and change nothing. 0 turns it off'],
+  ['Weekly backup email', 'YES', 'Every Sunday, emails your own address a zip of all tabs as CSV files. Keys and the passcode are never in it. NO turns it off'],
   ['AI model', '', 'Leave empty to choose automatically. Or type a model name for your first AI key'],
 ];
 const BOARDS = [['Venture Capital Careers, India', 'https://venturecapitalcareers.com/jobs/locations/india'], ['The VC Fellowship job board', 'https://www.hirevc.com/jobs-for-fellows']];
@@ -66,6 +68,7 @@ function onOpen() {
     .addItem('Read Tracxn files from Drive now', 'importNow')
     .addItem('Connect Tracxn', 'connectTracxn')
     .addItem('Send today\'s email now', 'sendNow')
+    .addItem('Email me a backup now', 'backupNow')
     .addSeparator()
     .addItem('Turn the daily run off', 'turnOff')
     .addToUi();
@@ -148,7 +151,54 @@ function note(text) {
 
 // --------------------------------------------------------- daily run
 
-function daily() { run(false); }
+function daily() {
+  try { run(false); } catch (e) { again45(); throw e; } // Google then emails you about the failure
+  weekly();
+}
+
+/** One more try, 45 minutes after a morning run that stopped. */
+function again45() { try { clearRetry(); ScriptApp.newTrigger('retry').timeBased().after(45 * 60000).create(); } catch (e) { console.log(e.message); } }
+function clearRetry() { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'retry') ScriptApp.deleteTrigger(t); }); }
+function retry() {
+  clearRetry();
+  try { run(false); } catch (e) {
+    MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'VC Daily: today\'s run failed twice', body: 'The morning run stopped, and so did a second try 45 minutes later.\n\nReason: ' + plain(e.message, 300) + '\n\nOpen the Sheet, look at the Log tab, then choose VC Daily, Send today\'s email now.\n' + SpreadsheetApp.getActive().getUrl(), name: 'VC Daily' });
+    throw e;
+  }
+  weekly();
+}
+
+// ------------------------------------------------------------- backup
+/** On Sundays, or later in the week if Sunday was missed. A failed backup never stops the morning email. */
+function weekly() {
+  const store = PropertiesService.getScriptProperties(), last = Number(store.getProperty('LAST_BACKUP') || 0), days = (Date.now() - last) / 864e5;
+  if (String(readSettings()['Weekly backup email']).trim().toUpperCase() === 'NO' || days < 1 || (days < 7.5 && Utilities.formatDate(new Date(), ZONE, 'u') !== '7')) return;
+  try { backup(); } catch (e) { note('The backup email failed: ' + e.message); }
+}
+function backupNow() { SpreadsheetApp.getUi().alert('Backup', backup(), SpreadsheetApp.getUi().ButtonSet.OK); }
+
+/** Goes only to the owner's own address, never to "Send to", because it holds private notes and lists. */
+function backup() {
+  const book = SpreadsheetApp.getActive(), to = Session.getEffectiveUser().getEmail(), today = iso(Date.now());
+  const files = Object.keys(TABS).map(function (name) {
+    const tab = book.getSheetByName(name), n = tab ? tab.getLastRow() : 0;
+    return n ? Utilities.newBlob('\ufeff' + csv(tab.getRange(1, 1, n, TABS[name].length).getValues()), 'text/csv', name + '.csv') : null;
+  }).filter(Boolean);
+  MailApp.sendEmail({ to: to, subject: 'VC Daily backup, ' + today, body: 'All tabs of your VC Daily Sheet as CSV files, which open in Excel or Google Sheets. Keep the newest one.\n\nYour keys and passcode are not in it.\nTo turn this off, set Weekly backup email to NO in the Settings tab.', attachments: [Utilities.zip(files, 'vc-daily-' + today + '.zip')], name: 'VC Daily' });
+  PropertiesService.getScriptProperties().setProperty('LAST_BACKUP', String(Date.now()));
+  note('Backup of ' + files.length + ' tabs emailed to you.');
+  return 'Sent to ' + to + '.';
+}
+/** Text that starts like a formula gets a mark, so a spreadsheet shows it and never runs it. */
+function csv(rows) { return rows.map(function (r) { return r.map(function (v) { const t = String(v instanceof Date ? Utilities.formatDate(v, ZONE, 'yyyy-MM-dd HH:mm') : typeof v === 'number' ? v : cell(v)); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(','); }).join('\r\n'); }
+
+// ------------------------------------------------------------- health
+/** What a monitor may know: which version runs and whether the morning run is on time. No names, keys or messages. */
+function health() {
+  const store = PropertiesService.getScriptProperties(), last = store.getProperty('LAST_SENT') || '';
+  return { ok: true, version: VERSION, last: last, failed: store.getProperty('FAILED') === iso(Date.now()), ai: hasAi(), search: searchKeys().length > 0 };
+}
+
 function sendNow() { run(true); }
 
 function run(again) {
@@ -164,13 +214,17 @@ function run(again) {
     save(found, today);
     if (String(s['Send the email']).toUpperCase() !== 'NO') {
       const mail = render(found, today), to = String(s['Send to'] || '').trim() || Session.getEffectiveUser().getEmail();
-      MailApp.sendEmail({ to: to, subject: mail.subject, body: mail.text, htmlBody: mail.html, name: 'VC Daily' });
+      for (let i = 0; ; i++) { // the rows are already saved, so the email gets three tries of its own
+        try { MailApp.sendEmail({ to: to, subject: mail.subject, body: mail.text, htmlBody: mail.html, name: 'VC Daily' }); break; } catch (e) { if (i > 1) throw e; Utilities.sleep(4000); }
+      }
     }
     store.setProperty('LAST_SENT', today);
+    store.deleteProperty('FAILED');
     note('Found ' + found.startups.length + ' startup(s), ' + found.news.length + ' news item(s) and ' + found.openings.length + ' opening(s). ' + (found.changes.length ? found.changes.length + ' change(s) at startups you already have. ' : '') + (plan.left ? 'Web searches this month: ' + JSON.parse(store.getProperty('SEARCHES')).used + ' of ' + plan.limit + '.' : '') + (found.notes.length ? ' ' + found.notes.join('. ') + '.' : ''));
   } catch (e) {
+    PropertiesService.getScriptProperties().setProperty('FAILED', iso(Date.now()));
     note('Today\'s run stopped: ' + e.message);
-    throw e; // Google then emails you about the failure
+    throw e;
   } finally {
     lock.releaseLock();
   }
@@ -1318,20 +1372,24 @@ function signIn(text) {
   const p = passcode(), cache = CacheService.getScriptCache(), tries = Number(cache.get('TRIES') || 0);
   if (!p) return { error: 'No passcode is set yet. In the Sheet, open the VC Daily menu and choose Set the passcode for your page.' };
   if (tries >= TRIES) return { error: 'Too many wrong passcodes. Try again in 15 minutes.' };
-  if (!equal(stretch(String(text || '').trim().slice(0, 200), p.salt), p.hash)) { cache.put('TRIES', String(tries + 1), 900); return { error: 'That passcode isn\'t right.' }; }
+  if (!equal(stretch(String(text || '').trim().slice(0, 200), p.salt), p.hash)) { cache.put('TRIES', String(tries + 1), 900); if (tries + 1 === TRIES) note('Sign-in on the page is closed for 15 minutes after ' + TRIES + ' wrong passcodes.'); return { error: 'That passcode isn\'t right.' }; }
+  note('Someone signed in on the page with the passcode.');
   return { token: signed(Date.now() + 30 * 864e5, p) };
 }
 
-function doGet() { return reply({ ok: true, about: 'The backend of the VC Daily page. Open the page itself to use it.' }); }
+function doGet() { let h; try { h = health(); } catch (e) { h = { ok: false }; } h.about = 'The backend of the VC Daily page. Open the page itself to use it.'; return reply(h); }
 function doPost(e) {
   let ask = {}, out;
-  try { ask = JSON.parse(e.postData.contents) || {}; } catch (x) { /* answered below */ }
+  const sent = e && e.postData ? String(e.postData.contents || '') : '';
+  if (sent.length > 20000) return reply({ error: 'That is too long.' });
+  try { ask = JSON.parse(sent) || {}; } catch (x) { /* answered below */ }
   try { out = answer(ask); } catch (x) { console.log(x.stack || x.message); out = { error: 'That didn\'t work. Try again in a minute.' }; }
   return reply(out);
 }
 function reply(x) { return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON); }
 
 function answer(ask) {
+  if (ask.do === 'health') return health();
   if (ask.do === 'signin') return signIn(ask.passcode);
   const owner = isOwner(ask.token);
   if (ask.do === 'board') return board(owner);

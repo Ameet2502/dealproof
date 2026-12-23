@@ -1,4 +1,5 @@
 'use strict';
+window.addEventListener('error', () => { const s = document.getElementById('state'); if (s && document.getElementById('board').hidden) { s.hidden = false; s.textContent = 'This page didn\'t load properly. Reload it, and if that doesn\'t help, try again in 10 minutes.'; } });
 const $ = id => document.getElementById(id);
 let data = null, busy = false, token = '', talk = [];
 try { token = localStorage.getItem('vc-token') || ''; } catch (e) { /* private window: stay signed in for this visit only */ }
@@ -30,16 +31,27 @@ async function call(ask, seconds = 45) {
 }
 function keep(t) { token = t; try { if (t) localStorage.setItem('vc-token', t); else localStorage.removeItem('vc-token'); } catch (e) { /* this visit only */ } }
 
+// The page first shows the copy that was saved with it, then the live list. If the backend is down, the copy stays.
+let saved = null, once = false;
+async function copy(file) { const r = await fetch(file, { credentials: 'omit', signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('no copy'); return r.json(); }
+const same = (a, b) => ['sectors', 'startups', 'timeline', 'reports', 'news', 'openings'].every(k => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 async function load() {
+  let done = false;
+  const early = copy('board.json').then(b => { if (Array.isArray(b.startups) && b.saved) { saved = b; if (!token && !done && !data) { data = b; paint(); } } }).catch(() => { /* no copy was published */ });
   try {
     const got = await call({ do: 'board' });
     if (got.error) throw new Error(got.error);
-    data = got;
+    done = true; const before = data; data = got; $('stale').hidden = true;
+    paint(before && !before.closed && !before.owner && !got.owner && !got.closed && same(before, got));
   } catch (e) {
-    $('state').hidden = false;
-    $('state').replaceChildren(e.message + ' ', el('button', { on: ['click', () => { $('state').textContent = 'Loading the latest startups'; load(); }] }, 'Try again'));
-    return;
+    done = true; await early;
+    const again = el('button', { on: ['click', e2 => { e2.target.disabled = true; e2.target.textContent = 'Trying'; load(); }] }, 'Try again');
+    if (saved) { data = saved; paint(); $('stale').hidden = false; $('stale').replaceChildren('Showing the list saved on ' + new Date(saved.saved).toLocaleString('en-IN', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) + '. The live part isn\'t answering, so the chat and sign-in are off for now. ', again); return; }
+    $('state').hidden = false; $('state').replaceChildren(e.message + ' ', again);
   }
+}
+
+function paint(quiet) { // quiet: the list is already on screen, so nothing the reader opened is closed again
   const owner = !!data.owner;
   $('who').replaceChildren(owner ? el('button', { on: ['click', () => { keep(''); location.reload(); }] }, 'Sign out') : el('button', { on: ['click', () => { show('chat'); $('owner').open = true; $('pass').focus(); }] }, 'Owner sign-in'));
   const guest = !owner && !data.closed && data.ask > 0;
@@ -47,8 +59,9 @@ async function load() {
   $('text').maxLength = owner ? 2000 : 400; $('text').placeholder = owner ? 'Ask, or tell it what to change' : 'Ask about these startups'; $('keytab').hidden = !owner;
   if (data.closed) { $('state').hidden = false; $('state').textContent = 'This page is private. Enter the passcode to see it.'; $('board').hidden = true; $('owner').open = true; show('chat'); return; }
   $('state').hidden = true; $('board').hidden = false;
-  draw();
-  if (owner) { keys(); earlier(); } else if (!talk.length) welcome(guest);
+  if (!quiet) draw(); else list.ask();
+  if (owner) { keys(); earlier(); } else if (!talk.length) welcome(guest, data === saved);
+  if (!once) { once = true; const name = new URLSearchParams(location.search).get('report'); if (name) openReport(name.slice(0, 80), el('button'), $('state')).then(() => { if ($('state').textContent) $('state').hidden = false; }); }
 }
 
 function draw() {
@@ -133,8 +146,9 @@ function list() {
   $('shown').textContent = !all ? '' : used.length ? 'Showing ' + hits.length + ' of ' + all : 'Showing all ' + all;
   $('moretoggle').textContent = 'More filters' + (hidden ? ' (' + hidden + ' on)' : '');
   $('clear').hidden = !used.length; $('copy').hidden = !used.length && !pick.sort; $('copy').textContent = 'Copy link to this view';
-  $('askshown').hidden = $('ask').hidden || !used.length || hits.length < 2 || hits.length > 8;
+  list.ask();
 }
+list.ask = () => { $('askshown').hidden = $('ask').hidden || !active().length || shown.length < 2 || shown.length > 8; };
 const when = d => { const p = String(d).split('-').map(Number), t = new Date(p[0], (p[1] || 1) - 1, p[2] || 1); return !p[0] || isNaN(t) ? String(d || '') : t.toLocaleDateString('en-IN', p[2] ? { day: 'numeric', month: 'short', year: 'numeric' } : { month: 'short', year: 'numeric' }); };
 function past(x) { // its dated history, newest first
   const mine = (data.timeline || []).filter(t => t['Company Name'] === x['Company Name']).sort((a, b) => String(a.When) < String(b.When) ? 1 : -1);
@@ -166,7 +180,10 @@ function reportBar(x, wrong) {
 }
 async function openReport(name, button, wrong) {
   const label = button.textContent; button.disabled = true; button.textContent = 'Opening'; wrong.textContent = '';
-  try { const r = await call({ do: 'report', company: name }); if (r.error) throw new Error(r.error); showReport(r.report); } catch (e) { wrong.textContent = e.message; }
+  try {
+    let r; try { r = await call({ do: 'report', company: name }, 20); } catch (e) { const all = await copy('reports.json').catch(() => ({})); if (!Object.hasOwn(all, name)) throw e; r = { report: all[name] }; } // the backend is down
+    if (r.error) throw new Error(r.error); showReport(r.report);
+  } catch (e) { wrong.textContent = e.message; }
   button.disabled = false; button.textContent = label;
 }
 async function makeReport(name, button, wrong) {
@@ -181,7 +198,7 @@ function showReport(o) {
   const facts = (title, list, none) => [el('h2', {}, title), list.length ? el('ul', {}, ...list.map(l => el('li', {}, l.name ? el('b', {}, l.name + ': ') : '', l.text, ' ', ...refs(l)))) : el('p', { className: 'soft' }, none)];
   const plainList = (title, list) => list.length ? [el('h2', {}, title), el('ul', {}, ...list.map(t => el('li', {}, t)))] : [];
   const m = o.sums || { stake: [] };
-  $('report').replaceChildren(el('div', { className: 'acts noprint' }, el('button', { on: ['click', () => { show('startups'); scrollTo(0, 0); }] }, 'Back to the list'), el('button', { on: ['click', () => print()] }, 'Print or save as PDF')),
+  $('report').replaceChildren(el('div', { className: 'acts noprint' }, el('button', { on: ['click', () => { show('startups'); scrollTo(0, 0); }] }, 'Back to the list'), el('button', { on: ['click', () => print()] }, 'Print or save as PDF'), el('button', { on: ['click', e => share(location.origin + location.pathname + '?report=' + encodeURIComponent(o.name), e.target, 'Copy link to this report')] }, 'Copy link to this report')),
     el('h1', { tabIndex: -1, id: 'rtitle' }, o.name), el('p', { className: 'soft' }, 'Report of ' + day(o.day) + ', from ' + count(o.sources.length, 'public page', 'public pages') + '. The small numbers lead to the source of each fact.'),
     o.view ? el('div', { className: 'verdict ' + o.view }, el('b', {}, o.view), el('p', {}, o.why)) : '',
     ...plainList('Reasons to be interested', o.good),
@@ -190,7 +207,7 @@ function showReport(o) {
     ...price(m, el), o.risks.length ? el('h2', {}, 'Risks') : '', o.risks.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['Risk', 'Level', 'Why'].map(h => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...o.risks.map(k => el('tr', {}, el('td', {}, k.kind), el('td', { className: 'lv ' + k.level }, k.level), el('td', {}, k.text))))) : '',
     ...plainList('Questions for the founder', o.asks), el('h2', {}, 'Sources'), el('ol', { className: 'sources' }, ...o.sources.map((x, i) => el('li', { id: 'src' + (i + 1) }, link(x.url, !x.title || /^https?:/.test(x.title) ? 'Document from ' + site(x.url) : x.title), ' ', el('small', {}, site(x.url))))),
     el('p', { className: 'soft' }, (o.missing.length ? 'Not found in public: ' + o.missing.join(', ') + '. ' : '') + (o.dropped ? count(o.dropped, 'line was', 'lines were') + ' left out because the source didn\'t prove it. ' : '') + 'The view, risks and questions are an AI\'s opinion, not investment advice.'));
-  show('report'); scrollTo(0, 0); $('rtitle').focus({ preventScroll: true });
+  show('report'); scrollTo(0, 0); $('rtitle').focus({ preventScroll: true }); place(o.name); document.title = o.name + ', full report: VC Daily';
 }
 function price(m, el) {
   if (!m.stake.length && !m.paths) return [];
@@ -229,7 +246,8 @@ function say(text, mine) {
   log.append(p); bottom(); return p;
 }
 const chips = list => el('div', { className: 'try' }, ...list.map(t => el('button', { on: ['click', () => send(t)] }, t)));
-function welcome(open) {
+function welcome(open, off) {
+  if (off) { log.replaceChildren(el('p', {}, 'The chat starts when the live list has loaded.')); return; }
   log.replaceChildren(el('p', {}, open ? 'Ask about the startups, their history, the news or the openings on this page.' : 'Today\'s questions for visitors are used up. They start again tomorrow.'));
   if (open) log.append(chips(['Which startups here work on fintech?', 'What has changed at Metafin over time?', 'Which one looks most promising, and why?'].filter(t => !/Metafin/.test(t) || data.startups.some(x => x['Company Name'] === 'Metafin'))));
 }
@@ -267,7 +285,13 @@ async function send(text) {
 }
 async function refresh() { try { const got = await call({ do: 'board' }); if (got.startups) { data = got; draw(); } } catch (e) { /* the old list stays */ } }
 
+// The address follows what is open, so a report can be shared, reloaded and left with the browser's Back button.
+function place(name) { const want = name ? location.pathname + '?report=' + encodeURIComponent(name) : address(); try { if (location.pathname + location.search !== want) window.history[name ? 'pushState' : 'replaceState'](null, '', want); } catch (e) { /* the page still works */ } }
+window.addEventListener('popstate', () => { const name = new URLSearchParams(location.search).get('report'); if (name) openReport(name, el('button'), el('p')); else show('startups'); });
+async function share(link, button, label) { try { await navigator.clipboard.writeText(link); button.textContent = 'Link copied'; setTimeout(() => { button.textContent = label; }, 3000); } catch (e) { window.prompt('Copy this link', link); } }
+
 function show(view) {
+  if (document.body.dataset.view === 'report' && view !== 'report') { document.title = 'VC Daily'; place(''); }
   document.body.dataset.view = view;
   document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === (view === 'report' ? 'startups' : view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (view === 'chat') bottom();
@@ -280,7 +304,7 @@ $('q').addEventListener('input', () => { if (ready()) { pick.q = $('q').value.tr
 TICKS.forEach(id => $(id).addEventListener('change', () => { if (ready()) { pick[id] = $(id).checked ? 'yes' : ''; change(); } }));
 $('moretoggle').addEventListener('click', () => openMore($('more').hidden));
 $('clear').addEventListener('click', () => { const sort = pick.sort; pick = start(); pick.sort = sort; change(); $('q').focus(); });
-$('copy').addEventListener('click', async () => { const u = location.origin + address(); try { await navigator.clipboard.writeText(u); $('copy').textContent = 'Link copied'; } catch (e) { window.prompt('Copy this link', u); } });
+$('copy').addEventListener('click', () => share(location.origin + address(), $('copy'), 'Copy link to this view'));
 $('askshown').addEventListener('click', () => { const text = 'Compare these startups and say which looks strongest, and why: ' + shown.map(x => x['Company Name']).join(', '); show('chat'); $('text').value = text.slice(0, $('text').maxLength); $('text').focus(); });
 $('ask').addEventListener('submit', e => { e.preventDefault(); send($('text').value); });
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('text').value); } });
