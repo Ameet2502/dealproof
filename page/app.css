@@ -35,6 +35,8 @@ summary:hover .name{text-decoration:underline}
 .name{font-weight:650;font-size:1.15rem;overflow-wrap:anywhere}.round{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}.what{color:var(--soft);grid-column:1/-1;max-width:44rem;overflow-wrap:anywhere}
 .tag{display:inline-block;font-size:.9rem;font-weight:400;margin-left:.6rem}.tag.Shortlisted{color:var(--good)}.tag.Passed{color:var(--soft)}.tag.Contacted{color:var(--link)}
 dl.facts{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:.25rem 1rem;margin:0 0 .9rem}dl.facts dt{color:var(--soft)}dl.facts dd{margin:0;overflow-wrap:anywhere}
+.past{margin:0 0 1.1rem}.past h3{font-size:1.0625rem;font-weight:650;margin:0 0 .4rem}.past ol{list-style:none;margin:0 0 0 .3rem;padding:0;border-left:2px solid var(--line)}
+.past li{position:relative;display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:.2rem 1rem;padding:.3rem 0 .3rem 1.1rem;overflow-wrap:anywhere}.past li::before{content:"";position:absolute;left:-6px;top:.82rem;width:10px;height:10px;border-radius:50%;background:var(--thread)}.past li.alert::before{background:var(--bad)}.past small{display:block;color:var(--soft);font-size:.95rem}
 .acts{display:flex;flex-wrap:wrap;gap:.6rem;margin-bottom:1.1rem}
 .bars{margin-top:2.4rem}.bars ul{list-style:none;margin:0;padding:0}.bars li{display:grid;grid-template-columns:11rem minmax(0,1fr) 2rem;gap:.8rem;align-items:center;padding:.15rem 0}.bars svg{height:.7rem;width:100%;display:block}.bars rect{fill:var(--mark)}.bars span{text-align:right;font-variant-numeric:tabular-nums}
 .items{list-style:none;margin:0 0 1.6rem;padding:0}.items li{padding:.6rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.items small{display:block;color:var(--soft);font-size:.95rem}
@@ -50,4 +52,4 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:.95rem;paddi
 @media(max-width:58rem){.desk{display:block}.phone{display:block}aside[data-page=chat]{display:none;position:static;border:0;padding:0 0 1.2rem;height:auto}
 body[data-view=chat] aside[data-page=chat]{display:flex;min-height:55vh}body[data-view=chat] main{padding-bottom:0}body[data-view=chat] aside h2{display:none}#log{overflow:visible}
 body[data-view=chat] #ask{position:sticky;bottom:0;background:var(--bg);padding-bottom:.8rem}}
-@media(max-width:36rem){.tools{grid-template-columns:1fr 1fr}.tools label:first-child{grid-column:1/-1}.tabs{gap:1.1rem}dl.facts{grid-template-columns:1fr;gap:0}dl.facts dd{margin-bottom:.5rem}.bars li{grid-template-columns:8.5rem minmax(0,1fr) 1.6rem}}
+@media(max-width:36rem){.tools{grid-template-columns:1fr 1fr}.tools label:first-child{grid-column:1/-1}.tabs{gap:1.1rem}dl.facts{grid-template-columns:1fr;gap:0}dl.facts dd{margin-bottom:.5rem}.past li{grid-template-columns:1fr;gap:0}.bars li{grid-template-columns:8.5rem minmax(0,1fr) 1.6rem}}

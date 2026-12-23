@@ -13,6 +13,10 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 **Chat with it:** type in the first column of the **Chat** tab and the answer appears beside it, also in the Sheets app on your phone. Type **undo** to take back the last change. On a browser signed in to one Google account you can also use **VC Daily**, then **Ask the agent**, for a side panel. It needs a Groq or Gemini key, and a search key to look things up. Ask for startups, research or a view, or tell it to change the Sheet: add and update startups, shortlist, put names on My list, change your sectors, or run the daily search now. It names its sources, lists every change and has an **Undo** button. It can't delete rows, change where the email goes, or write to anyone.
 
+**Startups over time:** the **Timeline** tab keeps a dated history of each startup: rounds, accounts, people, trouble, deals and growth, each with its source. News in the free feeds is matched to your startups every day. The agent also looks again by itself: shortlisted and contacted startups every week, new ones every month, passed ones every 3 months. The first look goes back a year. Changes come in the email, and the chat can read them. If you paste newer Tracxn rows on **My list**, what moved goes on the timeline too, and stays in your Sheet.
+
+**Search budget:** Tavily's free plan gives 1,000 credits a month and one search costs one credit. **Web searches per month** in the Settings tab (900) is spread over the days left, so it never runs out early, and the rest is for the chat.
+
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
 
 **A web page for it (dashboard and chat):**

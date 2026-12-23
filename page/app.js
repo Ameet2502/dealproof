@@ -75,10 +75,15 @@ function list() {
   hits.forEach(x => { if (x.Date !== last) { last = x.Date; out.push(el('h2', { className: 'day' }, day(last))); } out.push(row(x)); });
   $('list').replaceChildren(...(out.length ? out : [el('p', { className: 'soft' }, data.startups.length ? 'Nothing matches. Try fewer words or another sector.' : 'Nothing here yet.')]));
 }
+const when = d => { const p = String(d).split('-').map(Number), t = new Date(p[0], (p[1] || 1) - 1, p[2] || 1); return !p[0] || isNaN(t) ? String(d || '') : t.toLocaleDateString('en-IN', p[2] ? { day: 'numeric', month: 'short', year: 'numeric' } : { month: 'short', year: 'numeric' }); };
+function past(x) { // its dated history, newest first
+  const mine = (data.timeline || []).filter(t => t['Company Name'] === x['Company Name']).sort((a, b) => String(a.When) < String(b.When) ? 1 : -1);
+  return mine.length ? el('div', { className: 'past' }, el('h3', {}, 'Over time'), el('ol', {}, ...mine.map(t => el('li', { className: t.Type === 'Trouble' ? 'alert' : '' }, el('span', { className: 'soft' }, when(t.When)), el('div', {}, link(t.Source, t['What happened']), el('small', {}, t.Type)))))) : '';
+}
 function row(x) {
   const facts = [['Founders', x.Founders], ['Round', [x['Latest Round Amount'], x['Company Stage']].filter(Boolean).join(', ')], ['Lead investor', x['Lead Investor']], ['Sector', [x.Sector, x.Subsector].filter(Boolean).join(', ')], ['City', x.City],
     ['Accounts', x['Annual Revenue or Profit'] && (safe(x['Accounts Source']) ? link(x['Accounts Source'], x['Annual Revenue or Profit']) : x['Annual Revenue or Profit'])], ['Deck', safe(x.Deck) ? link(x.Deck, 'Public deck') : x.Deck], ['Source', safe(x.Source) && link(x.Source, site(x.Source))],
-    ['AI view', x['AI View']], ['Why look', x['Why Look']], ['Main risk', x['Main Risk']], ['Ask the founder', x['Ask The Founder']], ['Reading order', x['Reading Order'] !== undefined && x.Why ? x['Reading Order'] + ' of 100: ' + x.Why : ''], ['My notes', x['My Notes']]].filter(f => f[1]);
+    ['AI view', x['AI View']], ['Why look', x['Why Look']], ['Main risk', x['Main Risk']], ['Ask the founder', x['Ask The Founder']], ['Reading order', x['Reading Order'] !== undefined && x.Why ? x['Reading Order'] + ' of 100: ' + x.Why : ''], ['Last checked', x['Last Checked'] && when(x['Last Checked'])], ['My notes', x['My Notes']]].filter(f => f[1]);
   const status = x.Status && x.Status !== 'New' ? el('span', { className: 'tag ' + x.Status }, x.Status) : '';
   const wrong = el('p', { className: 'bad', role: 'alert' });
   const mark = to => el('button', { on: ['click', async e => {
@@ -86,7 +91,7 @@ function row(x) {
     try { const r = await call({ do: 'mark', company: x['Company Name'], status: to }); if (r.error) throw new Error(r.error); x.Status = to; draw(); } catch (err) { e.target.disabled = false; wrong.textContent = err.message; }
   }] }, { Shortlisted: 'Shortlist', Passed: 'Pass', Contacted: 'Mark contacted', New: 'Back to new' }[to]);
   return el('details', {}, el('summary', {}, el('span', { className: 'name' }, x['Company Name'], status), el('span', { className: 'round' }, x['Latest Round Amount'] || ''), el('span', { className: 'what' }, x.Overview ? x.Overview[0].toUpperCase() + x.Overview.slice(1) : [x.Sector, x.Subsector].filter(Boolean).join(', ') || 'What it does isn\'t clear from the story')),
-    el('dl', { className: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+    el('dl', { className: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), past(x),
     data.owner ? el('div', { className: 'acts' }, ...['Shortlisted', 'Passed', 'Contacted', 'New'].filter(s => s !== (x.Status || 'New')).map(mark), wrong) : '');
 }
 
@@ -115,7 +120,7 @@ async function history() {
   else if (!h.web) log.append(el('p', {}, 'Web search is off, so I can only use what is already in the list. ', el('button', { on: ['click', () => show('keys')] }, 'Add a search key')));
   h.old.forEach(m => say(m.text, m.me));
   if (h.old.length) log.append(el('p', {}, el('button', { on: ['click', async () => { try { await call({ do: 'clear' }); } catch (e) { /* it shows again next time */ } history(); }] }, 'Clear chat')));
-  else log.append(el('div', { className: 'try' }, ...['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'Research the newest startup and fill in what is missing'].map(t => el('button', { on: ['click', () => send(t)] }, t))));
+  else log.append(el('div', { className: 'try' }, ...['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'What changed at my startups this month?'].map(t => el('button', { on: ['click', () => send(t)] }, t))));
   bottom();
 }
 async function send(text) {

@@ -87,7 +87,7 @@ const tests = {
   'set up is repeatable and makes one daily trigger'() {
     const w = world({ web });
     w.box.setup(); w.box.setup();
-    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'News', 'Openings', 'My list', 'Log']);
+    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'Timeline', 'News', 'Openings', 'My list', 'Log']);
     assert.deepEqual([...w.triggers].sort(), ['chatCell', 'daily']);
     assert.equal(w.tabs.Settings.rows.filter(r => r[0] === 'Sectors').length, 1);
   },
@@ -254,6 +254,41 @@ const tests = {
     assert(/list.csv: 2 companies put on My list/.test(w.mail[0].body) && /Couldn't read tracxn report.pdf/.test(w.mail[0].body)); assert(w.asked.some(a => /^drive title contains 'tracxn'/.test(a)));
     const n = w.tabs['My list'].rows.length; w.box.sendNow(); assert.equal(w.tabs['My list'].rows.length, n, 'each file is read once');
     w.tabs.Settings.rows.find(r => r[0] === 'Read Tracxn files from Drive')[1] = 'NO'; w.asked.length = 0; w.box.sendNow(); assert(!w.asked.some(a => a.startsWith('drive')));
+  },
+  'follows startups over time, within the monthly search budget'() {
+    const sent = [], ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+    let rows = q => q.startsWith('"Olddemo') ? [
+      { title: 'Olddemo raises \u20b990 crore in Series A | Inc42', url: 'https://inc42.com/a', content: 'The lending startup will expand in India.', published_date: ago(9), raw_content: 'Menu\nIn March 2024, Olddemo raised \u20b912 crore in a seed round from angels.\nOlddemo reported a net loss of Rs 4 crore in FY25.\nOther Co raised Rs 900 crore in May 2024.' },
+      { title: 'Startup Olddemo nets Rs 90 Cr Series A', url: 'https://other.example/a', content: 'India', published_date: ago(8) },
+      { title: 'Olddemo appoints Tara Bose as CFO', url: 'https://et.example/p', content: 'The Mumbai startup', published_date: ago(5) },
+      { title: 'Olddemo in talks to raise $50 million', url: 'https://et.example/t', content: 'startup', published_date: ago(4) },
+      { title: 'Olddemo Capital raises \u20b9700 crore fund', url: 'https://et.example/f', content: 'India fund', published_date: ago(3) },
+      { title: 'Olddemo festival opens in Paris', url: 'https://dance.example/f', content: 'A dance.', published_date: ago(3) },
+      { title: 'Olddemo lays off 40 people', url: 'https://et.example/x', content: 'startup', published_date: '' },
+      { title: 'Olddemo crosses 1 million users', url: 'https://et.example/2026/99/u', content: 'startup', published_date: 'soon' }] : [];
+    const site = (u, o, res) => { if (!u.includes('tavily')) return u.includes('inc42') || u.includes('yourstory') || u.includes('entrackr') ? res(200, '<rss>' + item('Zipdemo shuts down its India lending business', 'https://inc42.com/z', 'startup') + '</rss>') : web(u, o, res); const p = JSON.parse(o.payload); sent.push(p); return res(200, { results: rows(p.query) }); };
+    const w = world({ web: site, keys: { TAVILY_API_KEY: 'a' } }), H = ['Date', 'Company Name'];
+    w.box.setup(); const row = (n, status, why = 'in your sectors') => { const r = Array(23).fill(''); r[0] = '2026-12-01'; r[1] = n; r[3] = 'Fintech'; r[7] = 'Series A'; r[8] = '\u20b920 crore'; r[13] = 'https://x.example/2026/11/' + n.toLowerCase(); r[15] = why; r[20] = status; return r; };
+    w.tabs.Startups.rows.push(row('Olddemo', 'Shortlisted'), row('Zipdemo', 'New'), row('Passdemo', 'Passed'), row('Secretdemo', 'New', 'on your list'));
+    w.tabs.Startups.rows[0] = w.tabs.Startups.rows[0].slice(0, 22); w.box.setup(); assert.equal(w.tabs.Startups.rows[0][22], 'Last Checked', 'an older Sheet gets the new column');
+    w.tabs['My list'].rows.push(['Secretdemo', '', '', '', '', '', 'Series B', '', '']);
+    w.box.daily();
+    const T = w.tabs.Timeline.rows.slice(1), of = n => T.filter(r => r[1] === n).map(r => [r[0].replace("'", ''), r[2], r[3]].join('|'));
+    const old = of('Olddemo');
+    assert(old.some(x => x.startsWith(ago(9) + '|Round|Olddemo raises')), old.join('\n'));
+    assert(old.includes('2024-03|Round|Raised \u20b912 crore, seed'), old.join('\n')); assert(old.includes('2025-03|Accounts|Net loss \u20b94 crore in FY2025'));
+    assert(old.includes(ago(5) + '|People|Olddemo appoints Tara Bose as CFO') && old.some(x => /Reported talks/.test(x))); assert(!/900|700|festival|lays off|crosses/.test(old.join()), old.join('\n'));
+    assert.equal(old.filter(x => /Round/.test(x) && !/2024/.test(x)).length, 2, 'a new round is new, but two sites on one round count once: ' + old.join('\n'));
+    assert(of('Zipdemo').some(x => /Trouble\|Zipdemo shuts down/.test(x))); assert(of('Zipdemo').includes('2026-11|Round|Raised \u20b920 crore, Series A'));
+    assert.deepEqual(of('Secretdemo').map(x => x.split('|').slice(1).join('|')), ['Your list|Stage: Series A to Series B']);
+    assert(/What changed at startups you already have/.test(w.mail[0].body) && /Tara Bose/.test(w.mail[0].body) && !/2024-03/.test(w.mail[0].body));
+    const f = sent.find(p => p.query.startsWith('"Olddemo')); assert(f.topic === 'news' && f.exact_match && f.time_range === 'year' && f.search_depth === 'basic' && !f.country); assert(sent.every(p => p.exclude_domains[0] === 'tracxn.com'));
+    assert.equal(JSON.parse(w.props.SEARCHES).used, sent.length); assert(new RegExp('Web searches this month: ' + sent.length + ' of 900').test(w.tabs.Log.rows.at(-1)[1]));
+    const n = T.length; sent.length = 0; w.box.sendNow(); assert(!sent.some(p => /demo"/.test(p.query)), 'checked ones rest'); assert.equal(w.tabs.Timeline.rows.length - 1, n, 'nothing is written twice');
+    w.tabs.Startups.rows.find(r => r[1] === 'Olddemo')[22] = new Date(Date.now() - 8 * 864e5); sent.length = 0; w.box.sendNow(); const again = sent.filter(p => /demo"/.test(p.query)); assert(again.length === 1 && again[0].time_range === 'month' && /Olddemo/.test(again[0].query));
+    const g = JSON.stringify(w.box.answer({ do: 'board' })); assert(/Tara Bose/.test(g) && !/Secretdemo|Your list/.test(g)); w.box.fresh();
+    assert(/Series B/.test(JSON.stringify(w.box.readBoard(true, {}).timeline)));
+    w.tabs.Settings.rows.find(r => r[0] === 'Web searches per month')[1] = 0; sent.length = 0; w.box.sendNow(); assert.equal(sent.length, 0); assert(/share of web searches is used up/.test(w.mail.at(-1).body));
   },
   'the public page shows guests public facts only, and needs the passcode for the rest'() {
     const script = [], w = world({ web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
