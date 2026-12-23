@@ -106,7 +106,7 @@ const tests = {
     assert.equal(S.Tapdemo[6], 'Kabir Shah and N. Rao'); assert.equal(S.Tapdemo[10], 'Net loss \u20b93.2 crore in FY2026'); assert.equal(S.Tapdemo[12], 'No public deck');
     assert(!/900|Invented Person|Not Printed|Olddemo|Mittidemo/.test(m.body));
     assert(/SEBI Halves/.test(m.body) && /Peak Demo raises/.test(m.body) && /Investment Analyst, Sample Ventures/.test(m.body) && !/Senior Associate|VC Intern/.test(m.body));
-    assert.equal(w.asked.filter(u => u.includes('groq')).length, 2, 'both busy models are rested');
+    assert.equal(w.asked.filter(u => u.includes('groq')).length, 3, 'busy models are rested');
     const views = w.tabs.Startups.rows.slice(1).map(r => r.slice(16, 20).join('|'));
     assert(views.includes('Meet|Revenue of 42 crore is reported||Which loans have gone bad?'), views.join(' / ')); // the invented 77 crore is gone
     assert(/AI view: Meet/.test(m.body) && !/77|Buy now/.test(m.body));
@@ -205,7 +205,7 @@ const tests = {
     assert(/needs an AI key/.test(world({ web }).box.chat('hi').say));
     w.box.setup();
     const S = () => w.tabs.Startups.rows.find(r => r[1] === 'Chatdemo');
-    script.push({ say: '', do: [{ tool: 'search', query: 'seed lending Pune' }, { tool: 'read', url: 'https://evil.example/?x=1' }] }, 429, 429,
+    script.push({ say: '', do: [{ tool: 'search', query: 'seed lending Pune' }, { tool: 'read', url: 'https://evil.example/?x=1' }] }, 429, 429, 429,
       { do: [{ tool: 'add', name: 'Chatdemo', about: 'Loans for small shops', founders: 'Isha Roy', city: 'Pune', amount: 'Rs 12 crore', lead: 'Invented Capital', stage: 'seed', url: 'https://news.example/c' }, { tool: 'add', name: 'Madeupco', url: 'https://news.example/c' }] },
       { say: 'Added Chatdemo, which raised Rs 12 crore (https://news.example/c). It has 4500 clients (https://fake.example/z).', do: [] });
     const a = w.box.chat('Find a seed lending startup in Pune and add it');
@@ -314,6 +314,19 @@ const tests = {
     const T = w.tabs.Timeline.rows.slice(1); assert(T.every(r => /^'\d{4}-\d\d(-\d\d)?$/.test(r[0])), JSON.stringify(T)); assert(!T.some(r => r[1] === 'Voicedemo'));
     w.props.REST_x = 1; busy = -1e9; w.box.sendNow(); assert(!w.tabs.Timeline.rows.some(r => r[1] === 'Voicedemo'), 'no invented round for a scouted startup');
     const v = world({ web: (u, o, res) => u.includes('groq') ? res(429, {}, { 'retry-after': '9000' }) : site(u, o, res), keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c' } }); v.box.setup(); v.box.daily(); assert.equal(v.slept.length, 0, 'a used-up day isn\'t waited for'); assert(/No AI answered \(Groq error 429/.test(v.tabs.Log.rows.at(-1)[1]) || /Groq is resting/.test(v.tabs.Log.rows.at(-1)[1]));
+  },
+  'gives late AI views, and finds new models when the old ones are switched off'() {
+    let off = true; const asked = [];
+    const w = world({ web: (u, o, res) => {
+      if (/inc42|yourstory|entrackr/.test(u)) return res(200, '<rss>' + ['RBI', 'SEBI', 'RBI allows new digital lending rules for banks'].map((t, i) => item(t, 'https://inc42.com/n' + i, 'x')).join('') + '</rss>');
+      if (u.endsWith('/models')) return res(200, { data: [{ id: 'whisper-9' }, { id: 'openai/gpt-new-1' }, { id: 'x-guard-llama' }] });
+      if (u.includes('groq')) { const p = JSON.parse(o.payload); asked.push(p.model); if (p.model !== 'openai/gpt-new-1') return res(404, {}); return res(200, { choices: [{ message: { content: JSON.stringify(p.messages[0].content.includes('Meet, Watch') ? { views: [{ n: 1, view: 'Watch', look: 'Rural niche', risk: 'Loan losses', ask: 'How many are late?' }] } : { startups: [], say: 'Hello' }) } }] }); }
+      return res(200, { results: [{ title: '30,604 Venture Capital Analyst Jobs (Dec 2026)', url: 'https://jobs.example/l', content: 'venture' }, { title: 'Investment Analyst, Sample Capital | 10 comments', url: 'https://www.linkedin.com/posts/s', content: 'venture' }] });
+    }, keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c' } });
+    w.box.setup(); const row = Array(23).fill(''); Object.assign(row, { 0: '2026-12-01', 1: 'Latedemo', 3: 'Fintech', 8: '\u20b920 crore', 13: 'https://x.example/2026/11/l', 15: 'in your sectors', 20: 'New', 21: 'mine' }); w.tabs.Startups.rows.push(row);
+    assert(/didn't answer/.test(w.box.chat('hi').say)); assert.equal(w.box.chat('hi').say, 'Hello', 'the new model answers'); assert(/changed its models. Now using openai\/gpt-new-1\./.test(w.tabs.Log.rows.at(-1)[1]));
+    w.box.sendNow(); const r = w.tabs.Startups.rows.find(x => x[1] === 'Latedemo'); assert.deepEqual([...r.slice(16, 22)], ['Watch', 'Rural niche', 'Loan losses', 'How many are late?', 'New', 'mine']);
+    assert.deepEqual(w.tabs.News.rows.slice(1).map(x => x[2]), ['RBI allows new digital lending rules for banks']); assert.deepEqual(w.tabs.Openings.rows.slice(1).map(x => x[1]), ['Investment Analyst, Sample Capital']);
   },
   'the public page shows guests public facts only, and needs the passcode for the rest'() {
     const script = [], w = world({ web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
