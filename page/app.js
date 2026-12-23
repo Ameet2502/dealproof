@@ -94,7 +94,62 @@ function row(x) {
   }] }, { Shortlisted: 'Shortlist', Passed: 'Pass', Contacted: 'Mark contacted', New: 'Back to new' }[to]);
   return el('details', {}, el('summary', {}, el('span', { className: 'name' }, x['Company Name'], status), el('span', { className: 'round' }, x['Latest Round Amount'] || ''), el('span', { className: 'what' }, x.Overview ? x.Overview[0].toUpperCase() + x.Overview.slice(1) : [x.Sector, x.Subsector].filter(Boolean).join(', ') || 'What it does isn\'t clear from the story')),
     el('dl', { className: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), past(x),
-    data.owner ? el('div', { className: 'acts' }, ...['Shortlisted', 'Passed', 'Contacted', 'New'].filter(s => s !== (x.Status || 'New')).map(mark), wrong) : '');
+    reportBar(x, wrong),
+    data.owner ? el('div', { className: 'acts' }, ...['Shortlisted', 'Passed', 'Contacted', 'New'].filter(s => s !== (x.Status || 'New')).map(mark)) : '');
+}
+
+const hasReport = x => (data.reports || []).includes(x['Company Name']);
+function reportBar(x, wrong) {
+  if (!hasReport(x) && !data.owner) return '';
+  const read = hasReport(x) ? el('button', { className: 'main', on: ['click', e => openReport(x['Company Name'], e.target, wrong)] }, 'Read the full report') : '';
+  const make = data.owner ? el('button', { className: read ? '' : 'main', on: ['click', e => makeReport(x['Company Name'], e.target, wrong)] }, read ? 'Write it again' : 'Write a full report') : '';
+  return el('div', { className: 'acts' }, read, make, wrong);
+}
+async function openReport(name, button, wrong) {
+  const label = button.textContent; button.disabled = true; button.textContent = 'Opening'; wrong.textContent = '';
+  try { const r = await call({ do: 'report', company: name }); if (r.error) throw new Error(r.error); showReport(r.report); } catch (e) { wrong.textContent = e.message; }
+  button.disabled = false; button.textContent = label;
+}
+async function makeReport(name, button, wrong) {
+  if (busy) { wrong.textContent = 'Wait until the chat has answered.'; return; }
+  const label = button.textContent; busy = true; button.disabled = true; button.textContent = 'Searching the web'; wrong.textContent = '';
+  const poll = setInterval(async () => { try { const s = await call({ do: 'step' }, 15); if (s.step && busy) button.textContent = s.step; } catch (e) { /* still working */ } }, 4000);
+  try { const r = await call({ do: 'makereport', company: name }, 340); if (r.error) throw new Error(r.error); await refresh(); showReport(r.report); } catch (e) { wrong.textContent = e.message; }
+  clearInterval(poll); busy = false; button.disabled = false; button.textContent = label;
+}
+function showReport(o) {
+  const refs = l => l.src.map(n => el('a', { className: 'ref', href: '#src' + n, title: o.sources[n - 1] ? o.sources[n - 1].title : '', on: ['click', e => { e.preventDefault(); const t = document.getElementById('src' + n); if (t) t.scrollIntoView({ block: 'center' }); }] }, String(n)));
+  const facts = (title, list, none) => [el('h2', {}, title), list.length ? el('ul', {}, ...list.map(l => el('li', {}, l.name ? el('b', {}, l.name + ': ') : '', l.text, ' ', ...refs(l)))) : el('p', { className: 'soft' }, none)];
+  const plainList = (title, list) => list.length ? [el('h2', {}, title), el('ul', {}, ...list.map(t => el('li', {}, t)))] : [];
+  const m = o.sums || { stake: [] };
+  $('report').replaceChildren(el('div', { className: 'acts noprint' }, el('button', { on: ['click', () => { show('startups'); scrollTo(0, 0); }] }, 'Back to the list'), el('button', { on: ['click', () => print()] }, 'Print or save as PDF')),
+    el('h1', { tabIndex: -1, id: 'rtitle' }, o.name), el('p', { className: 'soft' }, 'Report of ' + day(o.day) + ', from ' + count(o.sources.length, 'public page', 'public pages') + '. The small numbers lead to the source of each fact.'),
+    o.view ? el('div', { className: 'verdict ' + o.view }, el('b', {}, o.view), el('p', {}, o.why)) : '',
+    ...plainList('Reasons to be interested', o.good),
+    ...facts('What it does', o.about, 'Nothing checked was found.'), ...facts('Team', o.team, 'The public pages don\'t say who runs it.'), ...facts('Money', o.money, 'No round or revenue was found on a public page.'), ...facts('Customers and growth', o.traction, 'Not public. Ask the founder.'),
+    ...facts('Market in India', o.market, 'No checked market figure was found.'), ...facts('Competitors', o.rivals, 'No competitor was named on the pages.'), ...(o.rules.length ? facts('Rules that matter', o.rules, '') : []),
+    ...price(m, el), o.risks.length ? el('h2', {}, 'Risks') : '', o.risks.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['Risk', 'Level', 'Why'].map(h => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...o.risks.map(k => el('tr', {}, el('td', {}, k.kind), el('td', { className: 'lv ' + k.level }, k.level), el('td', {}, k.text))))) : '',
+    ...plainList('Questions for the founder', o.asks), el('h2', {}, 'Sources'), el('ol', { className: 'sources' }, ...o.sources.map((x, i) => el('li', { id: 'src' + (i + 1) }, link(x.url, x.title || site(x.url)), ' ', el('small', {}, site(x.url))))),
+    el('p', { className: 'soft' }, (o.missing.length ? 'Not found in public: ' + o.missing.join(', ') + '. ' : '') + (o.dropped ? count(o.dropped, 'line was', 'lines were') + ' left out because the source didn\'t prove it. ' : '') + 'The view, risks and questions are an AI\'s opinion, not investment advice.'));
+  show('report'); scrollTo(0, 0); $('rtitle').focus({ preventScroll: true });
+}
+function price(m, el) {
+  if (!m.stake.length && !m.paths) return [];
+  const out = [el('h2', {}, 'What the numbers imply'), el('p', { className: 'soft' }, 'Arithmetic on assumptions, not facts about the company.')];
+  if (m.stake.length) out.push(el('p', {}, 'If the round of ' + m.round + ' bought this share, the company would be worth:'), el('table', { className: 'slim' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Share sold'), el('th', { scope: 'col' }, 'Worth after the round'))), el('tbody', {}, ...m.stake.map(x => el('tr', {}, el('td', {}, x.share + '%'), el('td', {}, x.worth))))),
+    el('p', {}, 'At the 20% case and a price of 5 to 10 times yearly revenue, it would need ' + m.need + ' of revenue to be worth that.' + (m.paths ? '' : ' Its real revenue isn\'t public, so there is no projection.')));
+  if (m.paths) out.push(el('p', {}, 'Revenue was ' + m.paths.from + ' in FY' + m.paths.year + '. If it grew every year by the rate shown:'), lines(m.paths), el('table', { className: 'slim' }, el('thead', {}, el('tr', {}, ...['Case', 'Growth a year', 'FY' + (m.paths.year + 5)].map(h => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...m.paths.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, Math.round((r.times - 1) * 100) + '%'), el('td', {}, r.end))))));
+  return out;
+}
+function lines(p) { // three paths from one real number
+  const NS = 'http://www.w3.org/2000/svg', mk = (t, a, text) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (text) e.textContent = text; return e; };
+  const W = Math.min(560, Math.max(300, innerWidth - 32)), H = 240, L = 10, R = 150, T = 16, B = 30, max = Math.max(...p.rows.flatMap(r => r.values)), X = i => L + i * (W - L - R) / 5, Y = v => H - B - v / max * (H - T - B);
+  const s = mk('svg', { viewBox: `0 0 ${W} ${H}`, class: 'paths', role: 'img', 'aria-label': p.rows.map(r => r.name + ' growth reaches ' + r.end).join(', ') });
+  s.append(mk('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, class: 'axis' }));
+  for (let i = 0; i < 6; i++) s.append(mk('text', { x: X(i), y: H - 8, 'text-anchor': i ? 'middle' : 'start', class: 'tick' }, 'FY' + String(p.year + i).slice(2)));
+  const ends = p.rows.map(r => ({ r, y: Y(r.values[5]) })).sort((a, b) => b.y - a.y); for (let i = 1; i < ends.length; i++) ends[i].y = Math.min(ends[i].y, ends[i - 1].y - 20);
+  ends.forEach(({ r, y }) => { s.append(mk('polyline', { points: r.values.map((v, i) => X(i) + ',' + Y(v)).join(' '), class: 'path' }), mk('circle', { cx: X(5), cy: Y(r.values[5]), r: 4, class: 'dot' }), mk('text', { x: X(5) + 12, y: y + 5, class: 'end' }, r.name + ', ' + r.end)); });
+  return s;
 }
 
 function keys() {
@@ -127,7 +182,7 @@ async function history() {
   else if (!h.web) log.append(el('p', {}, 'Web search is off, so I can only use what is already in the list. ', el('button', { on: ['click', () => show('keys')] }, 'Add a search key')));
   h.old.forEach(m => say(m.text, m.me));
   if (h.old.length) log.append(el('p', {}, el('button', { on: ['click', async () => { try { await call({ do: 'clear' }); } catch (e) { /* it shows again next time */ } history(); }] }, 'Clear chat')));
-  else log.append(chips(['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'What changed at my startups this month?']));
+  else log.append(chips(['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'Write a full report on ' + ((data.startups[0] || {})['Company Name'] || 'the newest startup')]));
   bottom();
 }
 async function send(text) {
@@ -138,6 +193,7 @@ async function send(text) {
   try {
     const r = await call(owner ? { do: 'chat', text } : { do: 'chat', text, past: talk.slice(-4) }, owner ? 340 : 110);
     wait.remove(); say(r.say || r.error || 'No answer came back. Try again.');
+    const made = (r.changed || []).map(c => (c.match(/^Wrote a full report on (.+)$/) || [])[1]).filter(Boolean)[0]; if (made) log.append(el('p', {}, el('button', { on: ['click', e => openReport(made, e.target, el('p'))] }, 'Read the report on ' + made)));
     if (!owner) {
       if (r.say) talk.push({ me: true, text }, { text: r.say });
       if (r.left !== undefined) { data.ask = r.left; if (r.left < 1) { $('ask').hidden = $('terms').hidden = true; if (r.say) say('That was the last question for visitors today. They start again tomorrow.'); } else if (r.left < 6) $('terms').textContent = count(r.left, 'visitor question', 'visitor questions') + ' left today. Your question goes to an AI service, so leave out anything private.'; }
@@ -154,7 +210,7 @@ async function refresh() { try { const got = await call({ do: 'board' }); if (go
 
 function show(view) {
   document.body.dataset.view = view;
-  document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.tabs button').forEach(b => { if (b.dataset.go === (view === 'report' ? 'startups' : view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   if (view === 'chat') bottom();
 }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
