@@ -8,6 +8,7 @@ class Tab {
   getMaxRows() { return 1000; }
   getLastColumn() { return Math.max(0, ...this.rows.map(r => r.length)); }
   setFrozenRows() {}
+  setColumnWidth() {}
   appendRow(r) { this.rows.push([...r]); }
   deleteRows(at, n) { this.rows.splice(at - 1, n); }
   insertRowsAfter(at, n) { this.rows.splice(at, 0, ...Array.from({ length: n }, () => [])); }
@@ -15,7 +16,7 @@ class Tab {
     const tab = this, range = {
       getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (tab.rows[r - 1 + i] || [])[c - 1 + j] ?? '')),
       setValues(v) { assert.equal(v.length, nr); v.forEach((row, i) => { assert.equal(row.length, nc); tab.rows[r - 1 + i] = tab.rows[r - 1 + i] || []; row.forEach((x, j) => { tab.rows[r - 1 + i][c - 1 + j] = x; }); }); return range; },
-      setDataValidation: () => range, setFontWeight: () => range, setBackground: () => range, setFontColor: () => range,
+      setDataValidation: () => range, setWrap: () => range, setVerticalAlignment: () => range, setFontWeight: () => range, setBackground: () => range, setFontColor: () => range,
     };
     return range;
   }
@@ -28,12 +29,12 @@ function world(opts = {}) {
   const chain = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push('daily') : k === 'build' ? () => 1 : () => chain });
   const box = {
     console: { log() {} }, Date, JSON, Math, Object, String, Number, RegExp, Array, parseInt, encodeURIComponent, isNaN,
-    SpreadsheetApp: { getActive: () => book, newDataValidation: () => chain },
+    SpreadsheetApp: { flush() {}, getActive: () => book, newDataValidation: () => chain },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => !opts.locked, releaseLock() {} }) },
     HtmlService: { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; }, setTitle() { return this; }, addMetaTag() { return this; } }) },
     CacheService: { getScriptCache: () => ({ get: () => props.STEP, put: (k, v) => { props.STEP = v; } }) },
-    ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: () => chain, getProjectTriggers: () => triggers.map(() => ({ getHandlerFunction: () => 'daily' })), deleteTrigger: () => triggers.pop() },
+    ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
     Utilities: { sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
@@ -83,8 +84,8 @@ const tests = {
   'set up is repeatable and makes one daily trigger'() {
     const w = world({ web });
     w.box.setup(); w.box.setup();
-    assert.deepEqual(Object.keys(w.tabs), ['Settings', 'Startups', 'News', 'Openings', 'My list', 'Log']);
-    assert.equal(w.triggers.length, 1);
+    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'News', 'Openings', 'My list', 'Log']);
+    assert.deepEqual([...w.triggers].sort(), ['chatCell', 'daily']);
     assert.equal(w.tabs.Settings.rows.filter(r => r[0] === 'Sectors').length, 1);
   },
   'a full morning'() {
@@ -220,7 +221,18 @@ const tests = {
     script.push({ do: [{ tool: 'rows', tab: 'Startups', words: '' }] }, { say: 'Ok.' }); w.box.chat('List them'); assert(heard.at(-1).includes('Chatdemo') && !heard.at(-1).includes('Pasted private'));
     for (const junk of [null, 5, [], { do: 'x' }, { do: [null, 5, { tool: 'nope' }, { tool: 'update' }, { tool: 'add' }] }]) { script.push(junk, junk, junk, junk, junk, junk, junk, junk, junk); assert(w.box.chat('x').say); script.length = 0; }
     assert.equal(w.mail.length, 0, 'the chat writes to nobody'); assert(JSON.stringify(w.box.chatOpen().old).length < 8100); w.box.chatClear(); assert.equal(w.box.chatOpen().old.length, 0);
-    const page = w.box.doGet().html; new vm.Script(page.match(/<script>([\s\S]*)<\/script>/)[1]); assert(!/\u2014/.test(page));
+    const page = w.box.chatPage().html; new vm.Script(page.match(/<script>([\s\S]*)<\/script>/)[1]); assert(!/\u2014/.test(page));
+  },
+  'the Chat tab answers beside the question'() {
+    const script = [], w = world({ keys: { GROQ_API_KEY: 'c' }, web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
+    w.box.setup();
+    const type = (row, text, col = 1, name = 'Chat') => { const t = w.tabs[name]; t.rows[row - 1] = t.rows[row - 1] || []; t.rows[row - 1][col - 1] = text; w.box.chatCell({ range: { getSheet: () => ({ getName: () => name, getRange: (...a) => t.getRange(...a) }), getRow: () => row, getColumn: () => col, getNumRows: () => 1, getNumColumns: () => 1, getValue: () => text } }); return t.rows[row - 1]; };
+    script.push({ do: [{ tool: 'setting', name: 'Startups per email', value: '5' }] }, { say: '=Set to 5.' });
+    const a = type(2, 'Send me 5 a day'); assert.equal(a[1], "'=Set to 5."); assert(/is now 5\nTo take this back, type undo/.test(a[2])); assert(a[3]);
+    const five = () => w.tabs.Settings.rows.find(r => r[0] === 'Startups per email')[1]; assert.equal(five(), 5);
+    assert.equal(type(3, 'Undo')[1], 'Undone.'); assert.equal(five(), 8);
+    type(4, 'x', 2); type(2, 'x', 1, 'News'); type(5, ''); assert.equal(script.length, 0); assert.equal(w.tabs.Chat.rows[4][1], undefined);
+    w.box.chatCell(); w.box.chat = null; assert(/needs an AI key/.test((() => { const v = world({ web }); v.box.setup(); return v.box.chat('hi').say; })()));
   },
   'reads real headline styles'() {
     const w = world({ web }), f = t => { const s = w.box.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); return s && [s.name, s.amount, s.stage, s.lead].join('|'); };
