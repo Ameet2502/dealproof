@@ -19,7 +19,12 @@ jobs:
       # CVE-2026-137940 is in Pillow and has no fixed version yet (23 Dec 2026). Remove this line once it does.
       - run: pip-audit --require-hashes -r requirements.lock --ignore-vuln CVE-2026-137940
       - name: No key was ever committed
-        run: if git log -p --all | grep -aE '^\+.*(gsk_[A-Za-z0-9]{40,}|AIza[0-9A-Za-z_-]{35}|tvly-[A-Za-z0-9-]{28,}|sk-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36})' | cut -c1-40; then echo "::error::Something that looks like a key is in the history. Replace that key at once."; exit 1; fi
+        run: |
+          keys='gsk_[A-Za-z0-9]{40,}|AIza[0-9A-Za-z_-]{35}|tvly-[A-Za-z0-9-]{28,}|sk-[A-Za-z0-9_-]{40,}|gh[pousr]_[A-Za-z0-9]{36}'
+          echo "gsk_$(printf 'a%.0s' {1..45})" | grep -qE "$keys" # the search itself works
+          hits=$(git log -p --all | grep -acE "$keys" || true)
+          echo "Found $hits in $(git rev-list --all --count) versions."
+          if [ "$hits" != 0 ]; then echo "::error::Something that looks like a key is in the history. Replace that key at once."; exit 1; fi
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 20
