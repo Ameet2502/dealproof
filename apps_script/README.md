@@ -15,6 +15,8 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 **Startups over time:** the **Timeline** tab keeps a dated history of each startup: rounds, accounts, people, trouble, deals and growth, each with its source. News in the free feeds is matched to your startups every day. The agent also looks again by itself: shortlisted and contacted startups every week, new ones every month, passed ones every 3 months. The first look goes back a year. Changes come in the email, and the chat can read them. If you paste newer Tracxn rows on **My list**, what moved goes on the timeline too, and stays in your Sheet.
 
+**Focus:** write your own words in the **Focus** setting, such as *AI agents for fintech*. Each morning the agent also hunts the web for early Indian startups that fit, even if no round was announced. It keeps only names that are printed on the pages it read.
+
 **Search budget:** Tavily's free plan gives 1,000 credits a month and one search costs one credit. **Web searches per month** in the Settings tab (900) is spread over the days left, so it never runs out early, and the rest is for the chat.
 
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.

@@ -106,7 +106,7 @@ const tests = {
     assert.equal(S.Tapdemo[6], 'Kabir Shah and N. Rao'); assert.equal(S.Tapdemo[10], 'Net loss \u20b93.2 crore in FY2026'); assert.equal(S.Tapdemo[12], 'No public deck');
     assert(!/900|Invented Person|Not Printed|Olddemo|Mittidemo/.test(m.body));
     assert(/SEBI Halves/.test(m.body) && /Peak Demo raises/.test(m.body) && /Investment Analyst, Sample Ventures/.test(m.body) && !/Senior Associate|VC Intern/.test(m.body));
-    assert.equal(w.asked.filter(u => u.includes('groq')).length, 1, 'a busy AI is rested');
+    assert.equal(w.asked.filter(u => u.includes('groq')).length, 2, 'both busy models are rested');
     const views = w.tabs.Startups.rows.slice(1).map(r => r.slice(16, 20).join('|'));
     assert(views.includes('Meet|Revenue of 42 crore is reported||Which loans have gone bad?'), views.join(' / ')); // the invented 77 crore is gone
     assert(/AI view: Meet/.test(m.body) && !/77|Buy now/.test(m.body));
@@ -205,7 +205,7 @@ const tests = {
     assert(/needs an AI key/.test(world({ web }).box.chat('hi').say));
     w.box.setup();
     const S = () => w.tabs.Startups.rows.find(r => r[1] === 'Chatdemo');
-    script.push({ say: '', do: [{ tool: 'search', query: 'seed lending Pune' }, { tool: 'read', url: 'https://evil.example/?x=1' }] }, 429,
+    script.push({ say: '', do: [{ tool: 'search', query: 'seed lending Pune' }, { tool: 'read', url: 'https://evil.example/?x=1' }] }, 429, 429,
       { do: [{ tool: 'add', name: 'Chatdemo', about: 'Loans for small shops', founders: 'Isha Roy', city: 'Pune', amount: 'Rs 12 crore', lead: 'Invented Capital', stage: 'seed', url: 'https://news.example/c' }, { tool: 'add', name: 'Madeupco', url: 'https://news.example/c' }] },
       { say: 'Added Chatdemo, which raised Rs 12 crore (https://news.example/c). It has 4500 clients (https://fake.example/z).', do: [] });
     const a = w.box.chat('Find a seed lending startup in Pune and add it');
@@ -289,6 +289,31 @@ const tests = {
     const g = JSON.stringify(w.box.answer({ do: 'board' })); assert(/Tara Bose/.test(g) && !/Secretdemo|Your list/.test(g)); w.box.fresh();
     assert(/Series B/.test(JSON.stringify(w.box.readBoard(true, {}).timeline)));
     w.tabs.Settings.rows.find(r => r[0] === 'Web searches per month')[1] = 0; sent.length = 0; w.box.sendNow(); assert.equal(sent.length, 0); assert(/share of web searches is used up/.test(w.mail.at(-1).body));
+  },
+  'hunts for early startups in your focus, and ignores posts, junk names and other sectors'() {
+    const heard = [], waits = []; let busy = 0;
+    const site = (u, o, res) => {
+      if (/inc42|yourstory|entrackr/.test(u)) return res(200, '<rss></rss>');
+      if (u.includes('tavily')) {
+        const p = JSON.parse(o.payload), R = (title, url, content, published_date) => ({ title, url, content, published_date });
+        if (p.topic === 'news') return res(200, { results: [R('Kello has raised $3.71 million in seed', 'https://www.instagram.com/p/x', 'India AI', ''), R('Kello has raised $3.71 million in seed', 'https://blog.example/k', 'India AI', ''), R('Pandemo raises Rs.250-Cr in Series A', 'https://news.example/p', 'Pandemo makes cookware in India.', ''), R('Agentdemo raises Rs.150-Cr in ...', 'https://news.example/a', 'Agentdemo offers AI agents for NBFC loan collection in India.', 'Wed, ' + new Date(Date.now() - 864e5).toUTCString().slice(5)), R('Pastdemo raises $5 million', 'https://news.example/o', 'Indian lending startup', '2026-01-05')] });
+        if (/^AI agents for/.test(p.query)) return res(200, { results: [R('10 fintech startups in India', 'https://list.example/1', 'Voicedemo builds voice AI agents for loan collection in Bengaluru, India. It was started by Tara Bose. Big Bank uses it. Foreigndemo is in Texas.')] });
+        return res(200, { results: [] });
+      }
+      if (!u.includes('groq')) return res(500, {});
+      if (busy++ < 4) return res(429, {}, { 'retry-after': '7' });
+      const q = JSON.parse(o.payload).messages; heard.push(q[1].content);
+      const out = q[0].content.includes('You find young') ? { startups: [{ n: 1, name: 'Voicedemo', does: 'Voice AI agents for loan collection', founders: 'Tara Bose', city: 'Bengaluru', stage: 'seed', sector: 'Fintech' }, { n: 1, name: 'Inventedemo', does: 'x' }, { n: 9 }, null] }
+        : q[0].content.includes('startup news') ? { startups: [{ n: 1, name: 'Pandemo', does: 'Cookware', sector: 'Other' }, { n: 2, name: 'Pandemo', does: 'Cookware', sector: 'Other' }] } : { views: [{ n: 1, view: 'Meet', look: 'Fits', risk: 'Early', ask: 'Who pays?' }] };
+      return res(200, { choices: [{ message: { content: JSON.stringify(out) } }] });
+    };
+    const w = world({ web: site, keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c' } }); w.box.setup(); w.box.daily();
+    const S = Object.fromEntries(w.tabs.Startups.rows.slice(1).map(r => [r[1], r])); assert.deepEqual(Object.keys(S).sort(), ['Agentdemo', 'Voicedemo'], JSON.stringify(Object.keys(S)));
+    assert.equal(S.Agentdemo[8], '\u20b9150 crore'); assert(/matches your focus/.test(S.Agentdemo[15]) && /found by the focus search/.test(S.Voicedemo[15])); assert.equal(S.Voicedemo[6], 'Tara Bose'); assert.equal(S.Voicedemo[7], '');
+    assert(w.slept.length >= 1 && w.slept.every(n => n <= 7500), 'waits as long as the AI asks: ' + w.slept); assert(!/No AI answered/.test(w.tabs.Log.rows.at(-1)[1]), w.tabs.Log.rows.at(-1)[1]);
+    const T = w.tabs.Timeline.rows.slice(1); assert(T.every(r => /^'\d{4}-\d\d(-\d\d)?$/.test(r[0])), JSON.stringify(T)); assert(!T.some(r => r[1] === 'Voicedemo'));
+    w.props.REST_x = 1; busy = -1e9; w.box.sendNow(); assert(!w.tabs.Timeline.rows.some(r => r[1] === 'Voicedemo'), 'no invented round for a scouted startup');
+    const v = world({ web: (u, o, res) => u.includes('groq') ? res(429, {}, { 'retry-after': '9000' }) : site(u, o, res), keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c' } }); v.box.setup(); v.box.daily(); assert.equal(v.slept.length, 0, 'a used-up day isn\'t waited for'); assert(/No AI answered \(Groq error 429/.test(v.tabs.Log.rows.at(-1)[1]) || /Groq is resting/.test(v.tabs.Log.rows.at(-1)[1]));
   },
   'the public page shows guests public facts only, and needs the passcode for the rest'() {
     const script = [], w = world({ web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
