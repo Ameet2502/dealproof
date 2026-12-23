@@ -37,11 +37,13 @@ def _safe(url):
 
 def _discover(client):
     root = "{0.scheme}://{0.netloc}".format(urlsplit(URL))
-    r = client.get(root + "/.well-known/oauth-protected-resource")
-    server = root
-    if r.status_code == 200:
-        server = _safe((r.json().get("authorization_servers") or [root])[0]).rstrip("/")
-    r = client.get(server + "/.well-known/oauth-authorization-server")
+    path = urlsplit(URL).path.rstrip("/")
+    for tail in (path, ""):  # Tracxn answers on the first, the plain address is the older style
+        r = client.get(root + "/.well-known/oauth-protected-resource" + tail)
+        if r.status_code == 200:
+            break
+    home = urlsplit(_safe((r.json().get("authorization_servers") or [root])[0]) if r.status_code == 200 else root)
+    r = client.get(f"{home.scheme}://{home.netloc}/.well-known/oauth-authorization-server{home.path.rstrip('/')}")
     r.raise_for_status()
     return r.json()
 
@@ -52,7 +54,7 @@ def begin(team, back, client=None):
     meta = _discover(client)
     for k in ("authorization_endpoint", "token_endpoint", "registration_endpoint"):
         _safe(meta[k])
-    r = client.post(meta["registration_endpoint"], json={"client_name": "DealProof", "redirect_uris": [back], "grant_types": ["authorization_code", "refresh_token"],
+    r = client.post(meta["registration_endpoint"], json={"client_name": "DealProof", "redirect_uris": [back], "grant_types": [g for g in ("authorization_code", "refresh_token") if g in meta.get("grant_types_supported", ["authorization_code", "refresh_token"])],
                                                          "response_types": ["code"], "token_endpoint_auth_method": "none"})
     r.raise_for_status()
     app, verifier, state = r.json(), secrets.token_urlsafe(64), secrets.token_urlsafe(24)

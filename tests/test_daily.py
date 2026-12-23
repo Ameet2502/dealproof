@@ -128,9 +128,11 @@ class FakeTracxn:
     def __call__(self, r):
         path = r.url.path
         base = "https://platform.tracxn.com"
-        if path.endswith("oauth-protected-resource"):
-            return httpx.Response(200, json={"authorization_servers": [base]})
-        if path.endswith("oauth-authorization-server"):
+        if path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"):
+            return httpx.Response(403)  # as the real service answers
+        if path == "/.well-known/oauth-protected-resource/mcp":
+            return httpx.Response(200, json={"authorization_servers": [base + "/mcp"]})
+        if path == "/.well-known/oauth-authorization-server/mcp":
             return httpx.Response(200, json={"authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token", "registration_endpoint": base + "/register", "scopes_supported": ["read"]})
         if path == "/register":
             return httpx.Response(201, json={"client_id": "c1"})

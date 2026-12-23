@@ -35,6 +35,7 @@ const DEFAULTS = [
   ['Sectors', 'Fintech, Business software, AI, Deeptech', 'Separated by commas. Use a sector or a subsector from the list below'],
   ['Send the email', 'YES', 'NO keeps filling the Sheet without emailing you'],
   ['Startups per email', MOST, 'From 1 to 15'],
+  ['Tracxn results per day', 10, 'Used only after you connect Tracxn from the VC Daily menu. Each result can use one Tracxn credit'],
   ['AI model', '', 'Leave empty to choose automatically. Or type a model name for your first AI key'],
 ];
 const BOARDS = [['Venture Capital Careers, India', 'https://venturecapitalcareers.com/jobs/locations/india'], ['The VC Fellowship job board', 'https://www.hirevc.com/jobs-for-fellows']];
@@ -46,6 +47,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('VC Daily')
     .addItem('Set up or repair', 'setup')
     .addItem('Add or change a key', 'addKey')
+    .addItem('Connect Tracxn', 'connectTracxn')
     .addItem('Send today\'s email now', 'sendNow')
     .addSeparator()
     .addItem('Turn the daily run off', 'turnOff')
@@ -195,7 +197,7 @@ function gather() {
   startups.forEach(function (x) { order(x, wanted(x)); });
   startups.sort(function (a, b) { return b.order - a.order; });
   const most = Math.min(Math.max(parseInt(s['Startups per email'], 10) || MOST, 1), 15);
-  const listed = readList(book).filter(function (x) { const k = keyOf(x.name), ok = k && !names[k] && !byName[k]; names[k] = 1; return ok; });
+  const listed = tracxn(sectors, s, notes).concat(readList(book)).filter(function (x) { const k = keyOf(x.name), ok = k && !names[k] && !byName[k]; names[k] = 1; return ok; });
   const mine = listed.slice(0, Math.max(Math.ceil(most / 2), most - startups.length)); // your list never pushes out more than half of the news
   if (listed.length > mine.length) notes.push((listed.length - mine.length) + ' more on My list will follow on the next days');
   mine.forEach(function (x) { order(x, true); });
@@ -426,7 +428,7 @@ function dig(x, notes) {
 function order(x, fits) {
   let n = 0; const why = [];
   const add = function (points, yes, text) { if (yes) { n += points; why.push(text); } };
-  add(30, fits, x.mine ? 'on your list' : 'in your sectors');
+  add(30, fits, x.mine ? x.from || 'on your list' : 'in your sectors');
   add(20, /seed|angel|series\s*a/i.test(x.stage || ''), 'early stage');
   add(20, x.accounts, 'accounts reported');
   add(10, x.founders, 'founders known');
@@ -479,6 +481,132 @@ function place(name) {
     for (let j = 0; j < SECTORS[i][1].length; j++) if (same(SECTORS[i][1][j][0], name)) return [SECTORS[i][0], SECTORS[i][1][j][0]];
   }
   return null;
+}
+
+// ------------------------------------------------------------- Tracxn
+// Tracxn's own connector, with your own account. It never opens or copies Tracxn's web pages. What it returns
+// stays in this Sheet and your email. AI and search services get only the company's name. Follow the rules of your Tracxn account.
+
+const TRACXN = 'https://platform.tracxn.com';
+
+function connectTracxn() {
+  const ui = SpreadsheetApp.getUi();
+  let url;
+  try { url = tracxnSignIn(); } catch (e) { ui.alert('Tracxn', 'The sign-in page didn\'t open. ' + e.message, ui.ButtonSet.OK); return; }
+  ui.showModalDialog(HtmlService.createHtmlOutput('<p style="font:15px/1.5 Arial">You sign in on Tracxn\'s own site. This script never sees your password.</p><p><a style="font:15px Arial" target="_blank" href="' + url.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">Continue to Tracxn</a></p>').setWidth(380).setHeight(140), 'Connect Tracxn');
+}
+
+function web64(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
+
+/** Registers this script with Tracxn and returns the address of Tracxn's sign-in page. */
+function tracxnSignIn() {
+  const get = function (u, o) {
+    const r = UrlFetchApp.fetch(u, Object.assign({ muteHttpExceptions: true }, o));
+    if (r.getResponseCode() >= 300) throw new Error('Tracxn answered with error ' + r.getResponseCode() + '.');
+    return JSON.parse(r.getContentText());
+  };
+  const meta = get(TRACXN + '/.well-known/oauth-authorization-server/mcp');
+  ['authorization_endpoint', 'token_endpoint', 'registration_endpoint'].forEach(function (k) { if (String(meta[k]).indexOf(TRACXN + '/') !== 0) throw new Error('The sign-in address isn\'t Tracxn\'s own.'); });
+  const back = 'https://script.google.com/macros/d/' + ScriptApp.getScriptId() + '/usercallback';
+  const app = get(meta.registration_endpoint, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ client_name: 'VC Daily', redirect_uris: [back], grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' }) });
+  const secret = web64(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid())) + Utilities.getUuid().replace(/-/g, '');
+  const proof = web64(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, secret));
+  PropertiesService.getScriptProperties().setProperty('TRACXN_START', JSON.stringify({ id: app.client_id, secret: secret, back: back, token: meta.token_endpoint }));
+  const ask = { response_type: 'code', client_id: app.client_id, redirect_uri: back, scope: 'read', resource: TRACXN + '/mcp', code_challenge: proof, code_challenge_method: 'S256', state: ScriptApp.newStateToken().withMethod('tracxnBack').withTimeout(3600).createToken() };
+  return meta.authorization_endpoint + '?' + Object.keys(ask).map(function (k) { return k + '=' + encodeURIComponent(ask[k]); }).join('&');
+}
+
+/** Google checks the state token, then calls this when Tracxn sends you back. */
+function tracxnBack(e) {
+  const say = function (t) { note(t); return HtmlService.createHtmlOutput('<p style="font:16px/1.5 Arial">' + t + ' You can close this page.</p>'); };
+  const store = PropertiesService.getScriptProperties(), start = JSON.parse(store.getProperty('TRACXN_START') || '{}'), code = e && e.parameter && e.parameter.code;
+  if (!code || !start.secret) return say('Tracxn didn\'t connect, because the sign-in was cancelled or refused.');
+  const r = UrlFetchApp.fetch(start.token, { method: 'post', muteHttpExceptions: true, payload: { grant_type: 'authorization_code', code: code, redirect_uri: start.back, client_id: start.id, code_verifier: start.secret, resource: TRACXN + '/mcp' } });
+  store.deleteProperty('TRACXN_START');
+  if (r.getResponseCode() >= 300) return say('Tracxn didn\'t accept the sign-in. Try Connect Tracxn again.');
+  const got = JSON.parse(r.getContentText());
+  store.setProperty('TRACXN_KEY', JSON.stringify({ key: got.access_token, until: Date.now() + (Number(got.expires_in) || 86400) * 1000 }));
+  try {
+    const tools = tracxnCall()('tools/list', {}).tools || [];
+    return say('Tracxn is connected. It offers: ' + tools.map(function (t) { return String(t.name).replace(/[^\w-]/g, ''); }).join(', ') + '.');
+  } catch (x) { return say('Tracxn signed you in, but its connector refused this account. ' + plain(x.message, 200).replace(/[<>&]/g, '')); }
+}
+
+/** Opens a session with the connector and returns a function that calls it. */
+function tracxnCall() {
+  const saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('TRACXN_KEY') || '{}');
+  if (!saved.key) throw new Error('Tracxn isn\'t connected');
+  if (saved.until < Date.now()) throw new Error('The Tracxn sign-in ran out. Choose Connect Tracxn in the VC Daily menu');
+  let n = 0, session = '';
+  const call = function (method, params, quiet) {
+    const body = { jsonrpc: '2.0', method: method }, head = { Authorization: 'Bearer ' + saved.key, Accept: 'application/json, text/event-stream' };
+    if (params) body.params = params;
+    if (!quiet) body.id = ++n;
+    if (session) head['Mcp-Session-Id'] = session;
+    const r = UrlFetchApp.fetch(TRACXN + '/mcp', { method: 'post', contentType: 'application/json', headers: head, payload: JSON.stringify(body), muteHttpExceptions: true }), code = r.getResponseCode(), heads = r.getHeaders();
+    if (code === 401 || code === 403) throw new Error('Tracxn refused. The plan may not include its connector');
+    if (code >= 300) throw new Error('Tracxn answered with error ' + code);
+    Object.keys(heads).forEach(function (k) { if (same(k, 'Mcp-Session-Id')) session = String(heads[k]); });
+    if (quiet) return null;
+    const text = r.getContentText(), replies = /^\s*[{[]/.test(text) ? [JSON.parse(text)] : text.split('\n').filter(function (l) { return /^data:\s*\{/.test(l); }).map(function (l) { return JSON.parse(l.slice(5)); });
+    const reply = replies.filter(function (x) { return x.id === n; })[0] || {};
+    if (reply.error) throw new Error('Tracxn said: ' + plain(reply.error.message, 200));
+    return reply.result || {};
+  };
+  call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'vc-daily', version: '1' } });
+  call('notifications/initialized', null, true);
+  return call;
+}
+
+/** New companies from Tracxn for your sectors, or nothing when it isn't connected. */
+function tracxn(sectors, s, notes) {
+  if (!key('TRACXN_KEY')) return [];
+  const most = Math.min(Math.max(parseInt(s['Tracxn results per day'], 10) || 0, 0), 50);
+  if (!most) return [];
+  try {
+    const call = tracxnCall(), tool = (call('tools/list', {}).tools || []).filter(function (t) { return t.name === 'search_companies'; })[0];
+    if (!tool) throw new Error('Tracxn\'s company search isn\'t offered to this account');
+    const day = Math.floor(Date.now() / 864e5), ask = tracxnAsk(tool.inputSchema || {}, sectors[day % sectors.length], most); // one sector a day, in turn
+    const got = call('tools/call', { name: tool.name, arguments: ask });
+    if (got.isError) throw new Error('Tracxn said: ' + plain(((got.content || [])[0] || {}).text, 200));
+    return tracxnRows(got).slice(0, most).map(tracxnCompany).filter(function (x) { return x.name.length > 1; });
+  } catch (e) { notes.push(e.message); return []; }
+}
+
+function tracxnAsk(schema, sector, most) {
+  const fields = schema.properties || {}, words = sector.split(' and ')[0] + ' startups in India', out = {};
+  const text = ['query', 'q', 'search', 'search_query', 'keyword', 'keywords', 'text'].filter(function (k) { return fields[k]; })[0];
+  if (text) out[text] = fields[text].type === 'array' ? [words] : words;
+  const count = ['limit', 'size', 'page_size', 'max_results', 'count'].filter(function (k) { return fields[k]; })[0];
+  if (count) out[count] = Math.min(most, fields[count].maximum || most);
+  const missing = (schema.required || []).filter(function (k) { return !(k in out); });
+  if (missing.length || !text) throw new Error('Tracxn\'s search needs ' + (missing.join(', ') || 'other fields') + ', which this script doesn\'t know yet');
+  return out;
+}
+
+/** The company rows, wherever they sit in the reply. */
+function tracxnRows(got) {
+  const piles = [got.structuredContent];
+  (got.content || []).forEach(function (c) { try { piles.push(JSON.parse(c.text)); } catch (e) { /* plain words */ } });
+  while (piles.length) {
+    const x = piles.shift();
+    if (Array.isArray(x) && x.length && x.every(function (i) { return i && typeof i === 'object' && !Array.isArray(i); })) return x;
+    if (x && typeof x === 'object') Object.keys(x).forEach(function (k) { piles.push(x[k]); });
+  }
+  return [];
+}
+
+function tracxnCompany(o) {
+  const flat = function (v) { return Array.isArray(v) ? v.slice(0, 5).map(flat).filter(Boolean).join(', ') : v && typeof v === 'object' ? flat(v.name || v.value || v.amount || v.text || v.city || '') : v === undefined || v === null ? '' : String(v); };
+  const got = function (p, n) { const k = Object.keys(o).filter(function (x) { return p.test(x.replace(/[^a-z]/gi, '')) && flat(o[x]); })[0]; return k ? plain(clean(flat(o[k])), n || 120) : ''; };
+  const site = got(/^(?:domain|domainname|website|url|companyurl)$/i, 200).replace(/^(?!https?:)/i, 'https://'), about = got(/^(?:overview|shortdescription|description|about)$/i, 150), said = got(/^(?:sector|sectors|practicearea|practiceareas|industry|feed|feeds|businessmodels?)$/i, 300);
+  const x = { name: got(/^(?:companyname|name|company)$/i, 60), about: about, city: got(/^(?:city|location|hqcity|headquarters)$/i, 40), founders: got(/^(?:founders?|foundernames|keypeople)$/i), stage: got(/^(?:companystage|stage|latestround|lastroundname|fundingstage)$/i, 40),
+    amount: got(/^(?:latestroundamount|lastroundamount|roundamount|totalfunding)/i, 40), lead: got(/^(?:leadinvestors?|investors|institutionalinvestors)$/i), accounts: '', accountsUrl: '', deck: '', mine: true, from: 'from Tracxn' };
+  x.url = /^https:\/\/[\w-]+(?:\.[\w-]+)+/.test(site) ? site : TRACXN;
+  x.given = ['about', 'city', 'founders', 'stage', 'amount', 'lead'].filter(function (f) { return x[f]; });
+  const w = classify(said + ' ' + about, said);
+  x.sector = w[0]; x.subsector = w[1];
+  return x;
 }
 
 // --------------------------------------------------------- web search

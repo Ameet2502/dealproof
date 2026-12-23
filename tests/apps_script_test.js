@@ -24,16 +24,17 @@ class Tab {
 function world(opts = {}) {
   const tabs = {}, props = { ...(opts.keys || {}) }, mail = [], asked = [], triggers = [];
   const book = { getSheetByName: n => tabs[n] || null, insertSheet: n => (tabs[n] = new Tab()), setSpreadsheetTimeZone() {}, getUrl: () => 'https://docs.google.com/spreadsheets/d/x' };
-  const res = (c, t) => ({ getResponseCode: () => c, getContentText: () => (typeof t === 'string' ? t : JSON.stringify(t)) });
+  const res = (c, t, h) => ({ getHeaders: () => h || {}, getResponseCode: () => c, getContentText: () => (typeof t === 'string' ? t : JSON.stringify(t)) });
   const chain = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push('daily') : k === 'build' ? () => 1 : () => chain });
   const box = {
     console: { log() {} }, Date, JSON, Math, Object, String, Number, RegExp, Array, parseInt, encodeURIComponent, isNaN,
     SpreadsheetApp: { getActive: () => book, newDataValidation: () => chain },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => !opts.locked, releaseLock() {} }) },
-    ScriptApp: { newTrigger: () => chain, getProjectTriggers: () => triggers.map(() => ({ getHandlerFunction: () => 'daily' })), deleteTrigger: () => triggers.pop() },
+    HtmlService: { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; } }) },
+    ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: () => chain, getProjectTriggers: () => triggers.map(() => ({ getHandlerFunction: () => 'daily' })), deleteTrigger: () => triggers.pop() },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-    Utilities: { formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
+    Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
     UrlFetchApp: { fetch: (u, o) => { asked.push(u); return opts.web(u, o || {}, res); } },
   };
@@ -156,6 +157,37 @@ const tests = {
     assert(w.tabs.Startups.rows.length <= 5 && !/javascript:/.test(w.mail[0].body + w.mail[0].htmlBody)); assert(/more on My list/.test(w.mail[0].body));
     assert(sent.includes('Listdemo') && !sent.includes('Secret pasted'), 'pasted text stays in the Sheet');
     w.box.sendNow(); assert.equal(w.tabs.Startups.rows.filter(r => r[1] === 'Listdemo').length, 1); assert(w.tabs.Startups.rows.some(r => r[1] === 'Fourthdemo'));
+  },
+  'connects to Tracxn through its own sign-in and sources from it'() {
+    let hash = '', calls = [], sent = '', refuse = false;
+    const T = 'https://platform.tracxn.com', w = world({ keys: { EXA_API_KEY: 'b', GROQ_API_KEY: 'c' }, web: (u, o, res) => {
+      if (u === T + '/.well-known/oauth-authorization-server/mcp') return res(200, { authorization_endpoint: T + '/auth/2.0/mcp/authorize', token_endpoint: T + '/auth/2.0/mcp/token', registration_endpoint: T + '/auth/2.0/mcp/register' });
+      if (u.endsWith('/register')) { assert.deepEqual(JSON.parse(o.payload).redirect_uris, ['https://script.google.com/macros/d/SCRIPT/usercallback']); return res(201, { client_id: 'me' }); }
+      if (u.endsWith('/token')) { assert.equal(require('crypto').createHash('sha256').update(o.payload.code_verifier).digest('base64url'), hash); assert(o.payload.code_verifier.length >= 43 && o.payload.code_verifier.length <= 128); return res(200, { access_token: 'tok', expires_in: 9999 }); }
+      if (u === T + '/mcp') {
+        assert.equal(o.headers.Authorization, 'Bearer tok');
+        if (refuse) return res(403, {});
+        const m = JSON.parse(o.payload); calls.push(m.method);
+        if (m.method !== 'initialize') assert.equal(o.headers['Mcp-Session-Id'], 'S1');
+        if (m.method === 'notifications/initialized') return res(202, '');
+        const out = m.method === 'tools/list' ? { tools: [{ name: 'search_companies', inputSchema: { properties: { query: { type: 'string' }, limit: { type: 'integer', maximum: 25 } }, required: ['query'] } }] }
+          : m.method === 'tools/call' ? { content: [{ type: 'text', text: JSON.stringify({ result: { companies: [{ companyName: 'Tracdemo', shortDescription: 'Private overview of a lending app', domain: 'tracdemo.example', founders: [{ name: 'Mira Sen' }], location: { city: 'Pune' }, stage: 'Seed' }, { companyName: 'Tapdemo' }] } }) }] } : {};
+        return res(200, 'event: message\ndata: ' + JSON.stringify({ jsonrpc: '2.0', id: m.id, result: out }) + '\n\n', { 'mcp-session-id': 'S1' });
+      }
+      if (u.includes('groq')) sent += o.payload;
+      if (u.includes('groq')) return res(200, { choices: [{ message: { content: '{"startups": [], "views": []}' } }] });
+      return web(u, o, res);
+    } });
+    w.box.setup();
+    const q = new URL(w.box.tracxnSignIn()).searchParams; hash = q.get('code_challenge');
+    assert.equal(q.get('state'), 'STATE'); assert.equal(q.get('scope'), 'read');
+    assert(/cancelled/.test(w.box.tracxnBack({ parameter: { error: 'x' } }).html));
+    assert(/connected\. It offers: search_companies/.test(w.box.tracxnBack({ parameter: { code: 'abc' } }).html));
+    w.box.daily();
+    const r = w.tabs.Startups.rows.find(x => x[1] === 'Tracdemo');
+    assert.equal(r[6], 'Mira Sen'); assert.equal(r[5], 'Pune'); assert.equal(r[4], 'Lending'); assert.equal(r[13], 'https://tracdemo.example'); assert(/from Tracxn/.test(r[15]));
+    assert(sent.includes('Tracdemo') && !sent.includes('Private overview') && !sent.includes('Mira Sen'), 'Tracxn data is not sent to the AI');
+    refuse = true; w.box.sendNow(); assert(/plan may not include its connector/.test(w.mail[1].body)); assert.equal(w.mail.length, 2);
   },
   'reads real headline styles'() {
     const w = world({ web }), f = t => { const s = w.box.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); return s && [s.name, s.amount, s.stage, s.lead].join('|'); };

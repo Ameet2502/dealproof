@@ -13,4 +13,6 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
 
+If you have a Tracxn account whose rules allow this use, choose **VC Daily**, then **Connect Tracxn**, and sign in on Tracxn's own site. It uses Tracxn's official connector and works only if your plan includes it. It never scrapes their pages.
+
 The script can open only this one Sheet and has no access to your inbox. News stories go to the AI service you choose. Nothing private is sent.
