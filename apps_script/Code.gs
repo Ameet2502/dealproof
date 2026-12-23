@@ -799,8 +799,27 @@ function figures(line) {
   if (!word || PLANNED.test(line)) return '';
   const cash = money(line).filter(function (m) { return m.at > word.index; });
   if (!cash.length || cash[0].at - word.index > 90 || /\b(?:rais\w+|fund\w*|round|seed|series|valu\w+|invest\w*|secur\w+|bagg?\w*)\b/i.test(line.slice(word.index, cash[0].at)) || /^\S+(?:\s+\S+)?\s+(?:\S+\s+)?(?:pre-?)?(?:seed|series|round|raise|funding|investment)\b/i.test(line.slice(cash[0].at).trim())) return ''; // money raised is not revenue
+  const years = line.match(/\bFY\s*'?(?:20)?\d\d\b/gi) || [];
+  if (years.map(function (y) { return y.slice(-2); }).filter(function (y, i, l) { return l.indexOf(y) === i; }).length > 1) return newest(line, word, cash);
   const fy = line.match(/\bFY\s*'?(?:20)?(\d\d)(?:\s*[-\/–]\s*(?:20)?(\d\d))?\b/i);
   return word[1].charAt(0).toUpperCase() + word[1].slice(1).toLowerCase() + ' ' + cash[0].text + (fy ? ' in FY20' + (fy[2] || fy[1]) : ', year not stated');
+}
+
+/** A line with two years, such as "from X in FY24 to Y in FY25": pairs each amount with its own year and keeps the newest. */
+function newest(line, word, cash) {
+  const kind = /loss/i.test(word[1]) ? 'loss' : /profit/i.test(word[1]) ? 'profit' : 'revenue', YEAR = "FY\\s*'?(?:20)?(\\d\\d)(?:\\s*[-\\/\u2013]\\s*(?:20)?(\\d\\d))?\\b";
+  let best = null, from = 0, kindOff = false;
+  cash.forEach(function (c) {
+    const before = line.slice(from, c.at), rest = line.slice(c.at), figure = (rest.match(/^[^\d]{0,6}[\d.,]*\d\s*(?:crores?|cr|lakhs?|million|mn|billion|bn)?\b\.?/i) || [''])[0];
+    from = c.at + figure.length;
+    const other = (before.match(/\b(?:revenue|turnover|loss|profit|rais\w+|fund\w*|valu\w+)\b/gi) || []).pop();
+    if (other && !(new RegExp(kind === 'revenue' ? 'revenue|turnover' : kind, 'i')).test(other)) { kindOff = true; return; }
+    if (!other && kindOff) return;
+    kindOff = false;
+    const y = rest.slice(figure.length).match(new RegExp('^[\\s,(]*(?:(?:in|for|during)\\s+)?(?:the\\s+)?' + YEAR, 'i')) || before.match(new RegExp('\\b' + YEAR, 'i')), year = y && Number(y[2] || y[1]);
+    if (year && (!best || year > best.year)) best = { year: year, text: c.text };
+  });
+  return best ? word[1].charAt(0).toUpperCase() + word[1].slice(1).toLowerCase() + ' ' + best.text + ' in FY20' + String(best.year).padStart(2, '0') : '';
 }
 
 function money(text) {
@@ -1512,7 +1531,7 @@ function writeReport(book, s, row, notes, step, begin) {
     }).filter(Boolean).slice(0, 5);
   }
   const paid = out.money.concat(out.traction).map(function (o) { return { said: figures(o.text), url: sources[o.src[0] - 1].url }; }).filter(function (o) { return /^(?:Revenue|Turnover) .+ in FY20\d\d$/.test(o.said); }).sort(function (a, b) { return b.said.slice(-4) - a.said.slice(-4); })[0];
-  if (paid) x.accounts = paid.said; // a reported yearly figure, newest first
+  if (paid && !(/ in FY20\d\d$/.test(x.accounts) && x.accounts.slice(-4) > paid.said.slice(-4))) x.accounts = paid.said; // the newest reported year
   out.sums = sums(x, out);
 
   step('Weighing the risks');
@@ -1520,13 +1539,15 @@ function writeReport(book, s, row, notes, step, begin) {
     'If the arithmetic shows a price of more than 20 times yearly revenue, name that as a Money risk. Use High only for something that could sink the company or lose the investment. ' +
     'Return JSON: {"rivals": ["names from Competitors that really sell the same kind of thing to the same customers"], "view": "Meet, Watch or Skip", "why": "the reason, 2 or 3 short sentences", "good": ["up to 3 reasons to be interested"], "risks": [{"kind": "Market, Execution, Money, Rules or Exit", "level": "High, Medium or Low", "text": "at most 30 words"}], "asks": ["5 sharp questions for the founder"]}. Give 4 or 5 risks, the most serious first.', 'FACTS\n' + known, s, notes, null, wait);
   if (judge) {
-    const nums = numbers(known), honest = function (t, n) { t = plain(typeof t === 'string' ? t : '', n || 300); const ok = numbers(t).every(function (v) { return Number(v) <= 12 || nums.indexOf(v) >= 0; }); if (t && !ok) dropped.n++; return ok ? t : ''; };
+    const nums = numbers(known), honest = function (t, n) { t = plain(typeof t === 'string' ? t : '', n || 300); const ok = numbers(t).every(function (v) { return Number(v) <= 12 || nums.some(function (k) { return k === v || (Number(k) > 20 && String(Math.round(k)) === v); }); }); if (t && !ok) dropped.n++; return ok ? t : ''; };
     const texts = function (list, most) { return (Array.isArray(list) ? list : []).map(function (t) { return honest(t); }).filter(Boolean).slice(0, most); };
     out.view = ['Meet', 'Watch', 'Skip'].filter(function (v) { return same(v, judge.view); })[0] || '';
-    out.why = honest(judge.why, 500); out.good = texts(judge.good, 3); out.asks = texts(judge.asks, 6);
+    out.why = String(typeof judge.why === 'string' ? judge.why : '').split(/(?<=[.!?])\s+(?=[A-Z])/).map(function (t) { return honest(t, 300); }).filter(Boolean).join(' ').slice(0, 500); out.good = texts(judge.good, 3); out.asks = texts(judge.asks, 6);
     if (Array.isArray(judge.rivals)) out.rivals = out.rivals.filter(function (o) { return judge.rivals.some(function (n) { return typeof n === 'string' && keyOf(n) === keyOf(o.name); }); });
     out.risks = (Array.isArray(judge.risks) ? judge.risks : []).map(function (o) { const t = honest(o && o.text), level = ['High', 'Medium', 'Low'].filter(function (l) { return same(l, o && o.level); })[0] || 'Medium', kind = ['Market', 'Execution', 'Money', 'Rules', 'Exit'].filter(function (k) { return same(k, o && o.kind); })[0] || 'Other'; return t ? { kind: kind, level: level, text: t } : null; }).filter(Boolean).slice(0, 5);
   }
+  if (out.sums.times > 20 && !out.risks.some(function (k) { return k.kind === 'Money' && /times|multiple|price|valu/i.test(k.text); })) out.risks.unshift({ kind: 'Money', level: out.sums.times > 50 ? 'High' : 'Medium', text: 'If the round sold 20%, the price is about ' + Math.round(out.sums.times) + ' times yearly revenue of ' + out.sums.paths.from + ', so years of growth are already paid for.' });
+  if (out.view && !out.why) out.why = [out.good[0] && 'For: ' + out.good[0], out.risks[0] && 'Against: ' + out.risks[0].text].filter(Boolean).join(' ');
   // number the pages that were really used, in the order they appear
   const order = [], lists = ['about', 'team', 'money', 'traction', 'market', 'rivals', 'rules'];
   lists.forEach(function (k) { out[k].forEach(function (o) { o.src = o.src.map(function (n) { if (order.indexOf(n) < 0) order.push(n); return order.indexOf(n) + 1; }); }); });
