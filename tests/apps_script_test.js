@@ -328,6 +328,14 @@ const tests = {
     w.box.sendNow(); const r = w.tabs.Startups.rows.find(x => x[1] === 'Latedemo'); assert.deepEqual([...r.slice(16, 22)], ['Watch', 'Rural niche', 'Loan losses', 'How many are late?', 'New', 'mine']);
     assert.deepEqual(w.tabs.News.rows.slice(1).map(x => x[2]), ['RBI allows new digital lending rules for banks']); assert.deepEqual(w.tabs.Openings.rows.slice(1).map(x => x[1]), ['Investment Analyst, Sample Capital']);
   },
+  'never takes a round for revenue, a template for a deck, or a foreign startup'() {
+    const w = world({ web }), b = w.box, f = l => b.figures(l);
+    assert.equal(f('Aktdemo, which has little revenue so far, has raised $6 million led by Accel.'), ''); assert.equal(f('Revenue grew after the $6 million seed'), ''); assert.equal(f("The company's operating revenue rose to INR 42 Cr in FY26."), 'Revenue \u20b942 crore in FY2026');
+    assert.equal(b.people('Asha Rao and Vik Sen, Aktdemo Robotics', 'Aktdemo Robotics'), 'Asha Rao and Vik Sen'); assert(b.indian('A startup from Noida', 'https://x.com/a') && b.indian('x', 'https://inc42.com/a') && !b.indian('A Seattle startup in Indianapolis raises $2M', 'https://geekwire.com/a'));
+    const s = t => b.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); assert.equal(s('Seattle startup raises $2M for models'), null); assert.equal(s('Aktdemo raises $6M seed').name, 'Aktdemo');
+    const v = world({ keys: { TAVILY_API_KEY: 'a' }, web: (u, o, res) => /inc42|yourstory|entrackr/.test(u) ? res(200, '<rss>' + item('Fintech lender Stardemo raises \u20b94 crore in seed', 'https://inc42.com/s', 'Indian lending startup') + '</rss>') : res(200, { results: JSON.parse(o.payload).query.includes('pitch deck') ? [{ title: 'Stardemo Minimal PowerPoint Template Pitch Deck', url: 'https://www.behance.net/g' }, { title: "Here's the pitch deck used by Other, rival of Stardemo", url: 'https://n.example/p' }] : [{ title: 'Foreigndemo raises $5 million seed for lending', url: 'https://geek.example/f', content: 'A Seattle lending startup.' }, { title: 'Stardemo profile', url: 'https://p.example/s', content: 'Stardemo reported revenue of Rs 4 crore in India.' }] }) });
+    v.box.setup(); v.box.daily(); const rows = v.tabs.Startups.rows.slice(1); assert.deepEqual(rows.map(r => r[1]), ['Stardemo']); assert.equal(rows[0][12], 'No public deck'); assert.equal(rows[0][10], 'Not public', 'the same figure as the round is not trusted');
+  },
   'the public page shows guests public facts only, and needs the passcode for the rest'() {
     const script = [], w = world({ web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
     const post = x => JSON.parse(w.box.doPost({ postData: { contents: typeof x === 'string' ? x : JSON.stringify(x) } }).text);
