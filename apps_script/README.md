@@ -15,6 +15,14 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
 
+**A web page for it (dashboard and chat):**
+
+1. In the Sheet, choose **VC Daily**, then **Set the passcode for your page**. Use at least 10 characters.
+2. In the script, choose **Deploy**, **New deployment**, **Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**, then press **Deploy** and copy the web app address.
+3. Put that address in `page/config.js` and push. GitHub Pages serves the page at `/live/`.
+
+Anyone with the link sees startups from public news, the news and the openings. Notes, opinions, statuses, pasted lists, Tracxn data, the chat and the keys need the passcode. Set **Public page** to **NO** in the Settings tab to close the page to guests.
+
 **Tracxn exports through Google Drive:** save an export in your Drive with "tracxn" in its name, or in a folder with that name. Each morning the script reads new files (Excel, CSV or Google Sheets), puts the companies on **My list**, ranks them by your sectors and stage, and researches the best few. **Read Tracxn files from Drive now** does it at once. It asks Google for permission to read your Drive and never changes a file there. You run the export yourself, because Tracxn's terms don't allow robots on their site.
 
 If you have a Tracxn account whose rules allow this use, choose **VC Daily**, then **Connect Tracxn**, and sign in on Tracxn's own site. It uses Tracxn's official connector and works only if your plan includes it. It never scrapes their pages.

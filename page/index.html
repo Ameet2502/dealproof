@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VC Daily</title>
+<meta name="description" content="New Indian startups, venture news and openings, found every morning.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%237a1b2b'/%3E%3Cpath d='M8 9h16M8 16h16M8 23h9' stroke='%23d9a441' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-view="startups">
+<a class="skip" href="#main">Skip to the startups</a>
+<header>
+  <div class="bar"><span class="brand">VC Daily</span><div id="who"></div></div>
+</header>
+<div class="desk">
+  <main id="main">
+    <p id="state" role="status">Loading the latest startups</p>
+    <div id="board" hidden>
+      <h1 id="head"></h1>
+      <p class="soft" id="sub"></p>
+      <nav class="tabs" aria-label="Sections"><button data-go="startups">Startups</button><button data-go="news">News</button><button data-go="openings">Openings</button><button data-go="chat" class="phone">Chat</button><button data-go="keys" id="keytab" hidden>Keys</button></nav>
+      <section data-page="startups" aria-label="Startups">
+        <form class="tools" id="tools"><label>Search<input id="q" type="search" placeholder="Name, founder, investor or city"></label><label>Sector<select id="sector"></select></label><label id="statusbox" hidden>Status<select id="status"><option value="">All</option><option>New</option><option>Shortlisted</option><option>Passed</option><option>Contacted</option></select></label></form>
+        <div id="list"></div>
+        <section class="bars" id="bars" aria-label="Startups by sector"></section>
+      </section>
+      <section data-page="news" aria-label="News" id="news"></section>
+      <section data-page="openings" aria-label="Openings" id="openings"></section>
+      <section data-page="keys" aria-label="Keys" id="keys"></section>
+    </div>
+  </main>
+  <aside data-page="chat" aria-label="Chat">
+    <h2>Ask the agent</h2>
+    <div id="log" aria-live="polite" hidden></div>
+    <form id="ask" hidden><textarea id="text" rows="2" maxlength="2000" aria-label="Your message" placeholder="Ask, or tell it what to change"></textarea><button class="main" id="send">Send</button></form>
+    <form id="enter"><p id="gate">The chat can change this list, so it needs the passcode.</p><label>Passcode<input id="pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="main">Open the chat</button><p class="bad" id="wrong" role="alert"></p></form>
+  </aside>
+</div>
+<footer>Found in public news and search results. Open the source before you rely on a line. AI views are opinions. This is not investment advice.</footer>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

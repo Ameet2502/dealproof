@@ -39,6 +39,7 @@ const DEFAULTS = [
   ['Startups per email', MOST, 'From 1 to 15'],
   ['Tracxn results per day', 10, 'Used only after you connect Tracxn from the VC Daily menu. Each result can use one Tracxn credit'],
   ['Read Tracxn files from Drive', 'YES', 'Each morning, puts companies from new Tracxn exports in your Drive on My list. NO turns it off'],
+  ['Public page', 'YES', 'YES lets anyone with the link see the dashboard. NO asks everyone for the passcode'],
   ['AI model', '', 'Leave empty to choose automatically. Or type a model name for your first AI key'],
 ];
 const BOARDS = [['Venture Capital Careers, India', 'https://venturecapitalcareers.com/jobs/locations/india'], ['The VC Fellowship job board', 'https://www.hirevc.com/jobs-for-fellows']];
@@ -51,6 +52,7 @@ function onOpen() {
     .addItem('Ask the agent', 'openChat')
     .addItem('Set up or repair', 'setup')
     .addItem('Add or change a key', 'addKey')
+    .addItem('Set the passcode for your page', 'setPasscode')
     .addItem('Read Tracxn files from Drive now', 'importNow')
     .addItem('Connect Tracxn', 'connectTracxn')
     .addItem('Send today\'s email now', 'sendNow')
@@ -785,7 +787,7 @@ function chat(message, show) {
   const keep = old.concat([{ me: true, text: message.slice(0, 500) }, { text: (say + (w.changed.length ? '\nChanged: ' + w.changed.join('. ') : '')).slice(0, 700) }]).slice(-10);
   while (JSON.stringify(keep).length > 8000) keep.shift();
   store.setProperty('CHAT', JSON.stringify(keep));
-  if (w.changed.length) note('Chat: ' + w.changed.join('. '));
+  if (w.changed.length) { fresh(); note('Chat: ' + w.changed.join('. ')); }
   step('');
   return { say: say, changed: w.changed, undo: w.undo.length > 0 };
 }
@@ -990,6 +992,115 @@ $('clear').onclick = () => { if (!busy) run().withSuccessHandler(() => { log.rep
 run().withSuccessHandler(start).withFailureHandler(e => put('p', 'm', /PERMISSION_DENIED|storage/i.test(e.message) ? 'This browser is signed in to more than one Google account, so Google opened this panel as the wrong one. Use the Chat tab at the bottom of the Sheet instead. It does the same.' : 'The chat didn\\'t open: ' + e.message)).chatOpen();
 </script></body></html>`;
 
+// ----------------------------------------------------- the public page
+// The page on GitHub Pages talks to this script. Anyone with the link can see the dashboard. The chat, your notes,
+// opinions and keys need the passcode that you set from the VC Daily menu. Publish it with Deploy, New deployment,
+// Web app, "Execute as: Me", "Who has access: Anyone".
+
+const GUEST = ['Date', 'Company Name', 'Overview', 'Sector', 'Subsector', 'City', 'Founders', 'Company Stage', 'Latest Round Amount', 'Lead Investor', 'Annual Revenue or Profit', 'Accounts Source', 'Deck', 'Source', 'Reading Order'];
+const TRIES = 10; // wrong passcodes in 15 minutes before sign-in is closed for a while
+
+/** Menu: choose the passcode for the page. Changing it signs everyone out. */
+function setPasscode() {
+  const ui = SpreadsheetApp.getUi(), got = ui.prompt('Passcode for your page', 'At least 10 characters. Anyone who has it can use the chat and change this Sheet, so share it only with your team. A new one signs everyone out.', ui.ButtonSet.OK_CANCEL);
+  if (got.getSelectedButton() !== ui.Button.OK) return;
+  const said = savePasscode(got.getResponseText());
+  note(said); ui.alert('Passcode', said, ui.ButtonSet.OK);
+}
+
+function savePasscode(text) {
+  const pass = String(text || '').trim();
+  if (pass.length < 10) return 'Not saved. Use at least 10 characters.';
+  const salt = Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty('PASS', JSON.stringify({ salt: salt, hash: stretch(pass, salt), sign: Utilities.getUuid() + Utilities.getUuid() }));
+  CacheService.getScriptCache().remove('TRIES');
+  return 'The passcode for your page is saved.';
+}
+
+function stretch(pass, salt) {
+  let h = salt + pass;
+  for (let i = 0; i < 300; i++) h = web64(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + salt, Utilities.Charset.UTF_8));
+  return h;
+}
+function equal(a, b) { a = String(a); b = String(b); let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; }
+function passcode() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PASS') || 'null'); } catch (e) { return null; } }
+function signed(until, p) { return until + '.' + web64(Utilities.computeHmacSha256Signature(String(until), p.sign)); }
+function isOwner(token) { const p = passcode(), until = Number(String(token || '').split('.')[0]); return !!p && until > Date.now() && equal(token, signed(until, p)); }
+
+function signIn(text) {
+  const p = passcode(), cache = CacheService.getScriptCache(), tries = Number(cache.get('TRIES') || 0);
+  if (!p) return { error: 'No passcode is set yet. In the Sheet, open the VC Daily menu and choose Set the passcode for your page.' };
+  if (tries >= TRIES) return { error: 'Too many wrong passcodes. Try again in 15 minutes.' };
+  if (!equal(stretch(String(text || '').trim().slice(0, 200), p.salt), p.hash)) { cache.put('TRIES', String(tries + 1), 900); return { error: 'That passcode isn\'t right.' }; }
+  return { token: signed(Date.now() + 30 * 864e5, p) };
+}
+
+function doGet() { return reply({ ok: true, about: 'The backend of the VC Daily page. Open the page itself to use it.' }); }
+function doPost(e) {
+  let ask = {}, out;
+  try { ask = JSON.parse(e.postData.contents) || {}; } catch (x) { /* answered below */ }
+  try { out = answer(ask); } catch (x) { console.log(x.stack || x.message); out = { error: 'That didn\'t work. Try again in a minute.' }; }
+  return reply(out);
+}
+function reply(x) { return ContentService.createTextOutput(JSON.stringify(x)).setMimeType(ContentService.MimeType.JSON); }
+
+function answer(ask) {
+  if (ask.do === 'signin') return signIn(ask.passcode);
+  const owner = isOwner(ask.token);
+  if (ask.do === 'board') return board(owner);
+  if (!owner) return { error: 'Enter the passcode first.', signin: true };
+  if (ask.do === 'chat') return chat(ask.text);
+  if (ask.do === 'step') return { step: chatStep() };
+  if (ask.do === 'history') return chatOpen();
+  if (ask.do === 'clear') { chatClear(); return { ok: true }; }
+  if (ask.do === 'undo') { fresh(); return { say: chatUndo() }; }
+  if (ask.do === 'mark') {
+    const w = { undo: [], changed: [] }, said = chatTool({ tool: 'update', company: String(ask.company || ''), column: 'Status', value: String(ask.status || '') }, w, {});
+    fresh();
+    return said === 'Done.' ? { ok: true } : { error: said };
+  }
+  if (ask.do === 'key') {
+    const name = String(ask.name || ''), value = String(ask.value || '').trim(), store = PropertiesService.getScriptProperties();
+    if (!Object.prototype.hasOwnProperty.call(KEYS, name)) return { error: 'There is no such key.' };
+    if (value && !/^[\w.:-]{12,300}$/.test(value)) return { error: 'That doesn\'t look like a key. Copy it again, without spaces.' };
+    if (value) store.setProperty(name, value); else store.deleteProperty(name);
+    store.deleteProperty('REST_' + name);
+    note(KEYS[name] + (value ? ' key saved' : ' key removed') + ' from the page.');
+    return { ok: true, keys: keyList() }; // a key goes in, and is never sent back out
+  }
+  return { error: 'There is no such request.' };
+}
+
+function keyList() { return Object.keys(KEYS).map(function (k) { return { name: k, label: KEYS[k], saved: !!key(k) }; }); }
+function fresh() { CacheService.getScriptCache().removeAll(['BOARD_G', 'BOARD_O']); }
+
+/** What the page shows. Guests get facts from public news only: no notes, opinions, statuses, pasted lists or Tracxn data. */
+function board(owner) {
+  const cache = CacheService.getScriptCache(), slot = owner ? 'BOARD_O' : 'BOARD_G', s = readSettings();
+  const open = String(s['Public page']).trim().toUpperCase() !== 'NO';
+  if (!owner && !open) return { closed: true };
+  const kept = cache.get(slot);
+  const out = kept ? JSON.parse(kept) : readBoard(owner, s);
+  if (!kept) { const text = JSON.stringify(out); if (text.length < 30000) cache.put(slot, text, 60); }
+  if (owner) { out.owner = true; out.keys = keyList(); out.open = open; }
+  return out;
+}
+
+function readBoard(owner, s) {
+  const book = SpreadsheetApp.getActive();
+  const rows = function (name, most, keep) {
+    const tab = book.getSheetByName(name), n = tab ? Math.min(tab.getLastRow() - 1, 1500) : 0, heads = TABS[name];
+    if (n < 1) return [];
+    return tab.getRange(2, 1, n, heads.length).getValues().filter(function (r) { return r[1] !== '' && (!keep || keep(r)); }).slice(0, most).map(function (r) {
+      const o = {};
+      heads.forEach(function (h, i) { if (r[i] !== '' && (owner || name !== 'Startups' || GUEST.indexOf(h) >= 0) && (owner || (h !== 'My Notes' && h !== 'Status'))) o[h] = r[i] instanceof Date ? Utilities.formatDate(r[i], ZONE, 'yyyy-MM-dd') : typeof r[i] === 'number' ? r[i] : plain(r[i], 400); });
+      return o;
+    });
+  };
+  const why = TABS.Startups.indexOf('Why'), publicRow = function (r) { return !/on your list|from Tracxn/.test(r[why]); };
+  return { sectors: String(s.Sectors || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), startups: rows('Startups', 150, owner ? null : publicRow), news: rows('News', 30), openings: rows('Openings', 20), last: PropertiesService.getScriptProperties().getProperty('LAST_SENT') || '' };
+}
+
 // --------------------------------------------------------- web search
 
 function searchKeys() { return Object.keys(KEYS).filter(function (k) { return !AIS.some(function (a) { return a.key === k; }) && key(k); }); }
@@ -1026,6 +1137,7 @@ function request(name, k, query, days) {
 // ---------------------------------------------------- Sheet and email
 
 function save(d, today) {
+  fresh(); // the page shows the new rows at once
   const book = SpreadsheetApp.getActive();
   add(book, 'Startups', d.startups.map(function (x) {
     return [today, x.name, x.about, x.sector, x.subsector, x.city, x.founders, x.stage, x.amount, x.lead, x.accounts || 'Not public', x.accountsUrl, x.deck || 'No public deck', x.url, x.order, x.why, x.view, x.look, x.risk, x.ask, 'New', ''];

@@ -23,7 +23,7 @@ class Tab {
 }
 
 function world(opts = {}) {
-  const tabs = {}, props = { ...(opts.keys || {}) }, mail = [], asked = [], triggers = [], slept = [];
+  const tabs = {}, props = { ...(opts.keys || {}) }, mail = [], asked = [], triggers = [], slept = [], cached = {};
   const book = { getSheetByName: n => tabs[n] || null, insertSheet: n => (tabs[n] = new Tab()), setSpreadsheetTimeZone() {}, getUrl: () => 'https://docs.google.com/spreadsheets/d/x' };
   const res = (c, t, h) => ({ getHeaders: () => h || {}, getResponseCode: () => c, getContentText: () => (typeof t === 'string' ? t : JSON.stringify(t)) });
   const each = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
@@ -35,10 +35,11 @@ function world(opts = {}) {
     LockService: { getScriptLock: () => ({ tryLock: () => !opts.locked, releaseLock() {} }) },
     HtmlService: { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; }, setTitle() { return this; }, addMetaTag() { return this; } }) },
     DriveApp: { searchFiles: q => { asked.push('drive ' + q); return each(opts.files || []); }, searchFolders: () => each((opts.folders || []).map(files => ({ searchFiles: () => each(files) }))) },
-    CacheService: { getScriptCache: () => ({ get: () => props.STEP, put: (k, v) => { props.STEP = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => cached[k] ?? null, put: (k, v) => { cached[k] = String(v); }, remove: k => { delete cached[k]; }, removeAll: l => l.forEach(k => { delete cached[k]; }) }) },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getOAuthToken: () => 'google', getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-    Utilities: { unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
+    Utilities: { Charset: { UTF_8: 'utf8' }, computeHmacSha256Signature: (t, k) => [...require('crypto').createHmac('sha256', k).update(t).digest()], unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
     UrlFetchApp: { fetch: (u, o) => { asked.push(u); return opts.web(u, o || {}, res); } },
   };
@@ -253,6 +254,30 @@ const tests = {
     assert(/list.csv: 2 companies put on My list/.test(w.mail[0].body) && /Couldn't read tracxn report.pdf/.test(w.mail[0].body)); assert(w.asked.some(a => /^drive title contains 'tracxn'/.test(a)));
     const n = w.tabs['My list'].rows.length; w.box.sendNow(); assert.equal(w.tabs['My list'].rows.length, n, 'each file is read once');
     w.tabs.Settings.rows.find(r => r[0] === 'Read Tracxn files from Drive')[1] = 'NO'; w.asked.length = 0; w.box.sendNow(); assert(!w.asked.some(a => a.startsWith('drive')));
+  },
+  'the public page shows guests public facts only, and needs the passcode for the rest'() {
+    const script = [], w = world({ web: (u, o, res) => u.includes('groq') ? res(200, { choices: [{ message: { content: JSON.stringify(script.shift()) } }] }) : web(u, o, res) });
+    const post = x => JSON.parse(w.box.doPost({ postData: { contents: typeof x === 'string' ? x : JSON.stringify(x) } }).text);
+    w.box.setup(); w.tabs['My list'].rows.push(['Secretlist']); w.box.daily();
+    const row = w.tabs.Startups.rows.find(r => r[1] === 'Tapdemo'); row[21] = 'private note'; row[16] = 'Skip'; row[20] = 'Shortlisted'; w.box.fresh();
+    const g = post({ do: 'board' }), all = JSON.stringify(g);
+    assert(g.startups.some(x => x['Company Name'] === 'Tapdemo') && g.news.length); assert(!/private note|Secretlist|Skip|Shortlisted|"keys"|on your list/.test(all), all);
+    for (const d of ['chat', 'step', 'history', 'clear', 'undo', 'mark', 'key']) assert(post({ do: d, text: 'x', name: 'GROQ_API_KEY', value: 'a'.repeat(20) }).signin, d);
+    assert(!w.props.GROQ_API_KEY); assert(post('junk').error && post('null').error && post({ do: '__proto__' }).error && post({}).error);
+    assert(/No passcode is set/.test(post({ do: 'signin', passcode: '' }).error)); assert(/at least 10/.test(w.box.savePasscode('short'))); w.box.savePasscode('correct horse battery');
+    assert(!JSON.stringify(w.props).includes('correct horse')); assert(post({ do: 'signin', passcode: 'wrong' }).error);
+    const token = post({ do: 'signin', passcode: ' correct horse battery ' }).token; assert(token);
+    for (const bad of ['', token + 'x', (Date.now() + 9e12) + token.slice(token.indexOf('.')), '9'.repeat(15), null, {}]) assert(post({ do: 'step', token: bad }).signin, String(bad));
+    const o = post({ do: 'board', token }); assert(o.owner && /private note/.test(JSON.stringify(o)) && o.startups.some(x => x['Company Name'] === 'Secretlist'));
+    assert.deepEqual(post({ do: 'key', token, name: 'GROQ_API_KEY', value: 'gsk_1234567890abcdef' }).keys.filter(k => k.saved).map(k => k.name), ['GROQ_API_KEY']); assert.equal(w.props.GROQ_API_KEY, 'gsk_1234567890abcdef');
+    assert(post({ do: 'key', token, name: 'PASS', value: 'x'.repeat(20) }).error && post({ do: 'key', token, name: 'constructor', value: 'x'.repeat(20) }).error && post({ do: 'key', token, name: 'EXA_API_KEY', value: 'has space in it ok' }).error);
+    assert(!JSON.stringify(post({ do: 'board', token })).includes('gsk_'), 'keys never come back out');
+    assert(post({ do: 'mark', token, company: 'Tapdemo', status: 'Passed' }).ok); assert.equal(row[20], 'Passed'); assert(post({ do: 'mark', token, company: 'Tapdemo', status: 'Bought' }).error);
+    assert.equal(post({ do: 'board', token }).startups.find(x => x['Company Name'] === 'Tapdemo').Status, 'Passed');
+    script.push({ say: 'Hello.' }); assert.equal(post({ do: 'chat', token, text: 'hi' }).say, 'Hello.'); assert.equal(post({ do: 'history', token }).old.length, 2);
+    w.tabs.Settings.rows.find(r => r[0] === 'Public page')[1] = 'no'; assert.deepEqual(post({ do: 'board' }), { closed: true }); assert(post({ do: 'board', token }).startups);
+    w.box.savePasscode('another long passcode'); assert(post({ do: 'step', token }).signin, 'a new passcode signs everyone out');
+    for (let i = 0; i < 10; i++) post({ do: 'signin', passcode: 'guess' + i }); assert(/Too many/.test(post({ do: 'signin', passcode: 'another long passcode' }).error));
   },
   'reads real headline styles'() {
     const w = world({ web }), f = t => { const s = w.box.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); return s && [s.name, s.amount, s.stage, s.lead].join('|'); };
