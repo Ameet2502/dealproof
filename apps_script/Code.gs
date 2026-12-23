@@ -2,7 +2,8 @@
  * VC Daily: finds startups in your sectors every morning, keeps them in this Sheet
  * and emails you a summary from your own Gmail.
  *
- * It can open only this Sheet (see the next line), and it emails only you.
+ * It can open only this Sheet (see the next line), and it emails only you. If you save Tracxn exports in your
+ * Google Drive, it also reads those files. It never changes anything in Drive.
  * @OnlyCurrentDoc
  *
  * To set it up: paste this file into Extensions > Apps Script, press Save,
@@ -37,6 +38,7 @@ const DEFAULTS = [
   ['Send the email', 'YES', 'NO keeps filling the Sheet without emailing you'],
   ['Startups per email', MOST, 'From 1 to 15'],
   ['Tracxn results per day', 10, 'Used only after you connect Tracxn from the VC Daily menu. Each result can use one Tracxn credit'],
+  ['Read Tracxn files from Drive', 'YES', 'Each morning, puts companies from new Tracxn exports in your Drive on My list. NO turns it off'],
   ['AI model', '', 'Leave empty to choose automatically. Or type a model name for your first AI key'],
 ];
 const BOARDS = [['Venture Capital Careers, India', 'https://venturecapitalcareers.com/jobs/locations/india'], ['The VC Fellowship job board', 'https://www.hirevc.com/jobs-for-fellows']];
@@ -49,6 +51,7 @@ function onOpen() {
     .addItem('Ask the agent', 'openChat')
     .addItem('Set up or repair', 'setup')
     .addItem('Add or change a key', 'addKey')
+    .addItem('Read Tracxn files from Drive now', 'importNow')
     .addItem('Connect Tracxn', 'connectTracxn')
     .addItem('Send today\'s email now', 'sendNow')
     .addSeparator()
@@ -203,10 +206,12 @@ function gather() {
   startups.forEach(function (x) { order(x, wanted(x)); });
   startups.sort(function (a, b) { return b.order - a.order; });
   const most = Math.min(Math.max(parseInt(s['Startups per email'], 10) || MOST, 1), 15);
+  if (!/^no$/i.test(String(s['Read Tracxn files from Drive']).trim())) fromDrive(book, notes);
   const listed = tracxn(sectors, s, notes).concat(readList(book)).filter(function (x) { const k = keyOf(x.name), ok = k && !names[k] && !byName[k]; names[k] = 1; return ok; });
+  listed.forEach(function (x) { order(x, wanted(x)); });
+  listed.sort(function (a, b) { return b.order - a.order; }); // the most promising of your list come first
   const mine = listed.slice(0, Math.max(Math.ceil(most / 2), most - startups.length)); // your list never pushes out more than half of the news
   if (listed.length > mine.length) notes.push((listed.length - mine.length) + ' more on My list will follow on the next days');
-  mine.forEach(function (x) { order(x, true); });
   startups = mine.concat(startups.slice(0, most - mine.length));
   if (web) startups.forEach(function (x) { if (!late()) { dig(x, notes); order(x, wanted(x)); } });
   startups.sort(function (a, b) { return b.order - a.order; });
@@ -393,7 +398,11 @@ function numbers(x) { return (String(x).match(/\d[\d,]*(?:\.\d+)?/g) || []).map(
 function readList(book) {
   const tab = book.getSheetByName('My list'), rows = tab ? tab.getLastRow() : 0;
   if (rows < 2) return [];
-  const all = tab.getRange(1, 1, Math.min(rows, 2000), Math.max(tab.getLastColumn(), 1)).getValues();
+  return listFrom(tab.getRange(1, 1, Math.min(rows, 2000), Math.max(tab.getLastColumn(), 1)).getValues(), book.getUrl());
+}
+
+/** Reads companies from rows of cells, whatever the order of the columns. */
+function listFrom(all, home) {
   const titles = { name: /^(?:(?:company|startup|organi[sz]ation|brand)\s*(?:name)?|name)$/i, site: /website|domain|^url$/i, about: /overview|description|^about|what it does/i, sector: /sector|industry|practice area/i, city: /city|location|headquarter/i,
     founders: /founder(?!.*(?:mail|phone|link|year))/i, stage: /stage/i, amount: /(?:latest|last).*amount|^round amount|^amount$/i, lead: /lead investor|^investors?$|institutional investors/i };
   let top = -1, at = {};
@@ -404,15 +413,100 @@ function readList(book) {
     Object.keys(titles).forEach(function (k) { at[k] = k === 'name' ? j : row.findIndex(function (c, n) { return n !== j && titles[k].test(c); }); });
   }
   if (top < 0) return [];
+  const unit = at.amount >= 0 ? String(all[top][at.amount]) : '', cash = function (v) { // exports give a bare number and name the currency in the heading
+    const n = Number(String(v).replace(/,/g, '')), tidy = function (x) { return String(Math.round(x * 10) / 10); };
+    if (!v || !(n > 0)) return v;
+    return /usd|\$/i.test(unit) ? '$' + (n >= 1e6 ? tidy(n / 1e6) + ' million' : n) : /inr|₹|rs/i.test(unit) ? '₹' + (n >= 1e7 ? tidy(n / 1e7) + ' crore' : n >= 1e5 ? tidy(n / 1e5) + ' lakh' : n) : v;
+  };
   return all.slice(top + 1).map(function (r) {
     const got = function (k, n) { return at[k] >= 0 ? plain(clean(r[at[k]]), n || 120) : ''; }, site = got('site', 200).replace(/^(?!https?:)/i, 'https://');
-    const x = { name: got('name', 60), about: got('about', 150), city: got('city', 40), founders: got('founders'), stage: got('stage', 40), amount: got('amount', 40), lead: got('lead'), accounts: '', accountsUrl: '', deck: '', mine: true };
-    x.url = /^https?:\/\/[\w-]+(?:\.[\w-]+)+(?:[\/?#]\S*)?$/.test(site) ? site : book.getUrl();
+    const x = { name: got('name', 60), about: got('about', 150), city: got('city', 40), founders: got('founders'), stage: got('stage', 40), amount: cash(got('amount', 40)), lead: got('lead'), accounts: '', accountsUrl: '', deck: '', mine: true };
+    x.url = /^https?:\/\/[\w-]+(?:\.[\w-]+)+(?:[\/?#]\S*)?$/.test(site) ? site : home;
     x.given = ['about', 'city', 'founders', 'stage', 'amount', 'lead'].filter(function (f) { return x[f]; });
     const w = place(got('sector')) || classify(got('sector', 300) + ' ' + x.about, got('sector', 300));
     x.sector = w[0]; x.subsector = w[1];
     return x;
   }).filter(function (x) { return x.name.length > 1; });
+}
+
+/**
+ * Finds Tracxn exports you saved in Google Drive and puts their companies on My list, each file once.
+ * It looks only at files and folders with "tracxn" in the name, changed in the last 30 days.
+ */
+function fromDrive(book, notes) {
+  const store = PropertiesService.getScriptProperties(), tab = book.getSheetByName('My list');
+  if (!tab) return 0;
+  let done = {}, files = [], added = 0;
+  try { done = JSON.parse(store.getProperty('DRIVE_DONE') || '{}'); } catch (e) { /* start afresh */ }
+  const since = Utilities.formatDate(new Date(Date.now() - 30 * 864e5), 'UTC', 'yyyy-MM-dd'), fresh = "modifiedDate > '" + since + "' and trashed = false";
+  const take = function (list) { for (let n = 0; list.hasNext() && n < 40; n++) files.push(list.next()); };
+  try {
+    take(DriveApp.searchFiles("title contains 'tracxn' and mimeType != 'application/vnd.google-apps.folder' and " + fresh));
+    const folders = DriveApp.searchFolders("title contains 'tracxn' and trashed = false");
+    for (let n = 0; folders.hasNext() && n < 10; n++) take(folders.next().searchFiles(fresh));
+  } catch (e) { notes.push('Couldn\'t look in Google Drive: ' + plain(e.message, 100)); return 0; }
+  const have = {}, seen = {};
+  readList(book).forEach(function (x) { have[keyOf(x.name)] = 1; });
+  column(book, 'Startups', 'Company Name').forEach(function (n) { have[keyOf(n)] = 1; });
+  files.filter(function (f) { const id = f.getId(), ok = !seen[id] && done[id] !== f.getLastUpdated().getTime(); seen[id] = 1; return ok; }).slice(0, 5).forEach(function (f) {
+    try {
+      const grids = readTable(f), found = [].concat.apply([], grids.map(function (g) { return listFrom(g, TRACXN); })).filter(function (x) { const k = keyOf(x.name), ok = k && !have[k]; have[k] = 1; return ok; }).slice(0, 500);
+      if (found.length) {
+        const heads = TABS['My list'], at = tab.getLastRow() + 1;
+        if (at + found.length > tab.getMaxRows()) tab.insertRowsAfter(tab.getMaxRows(), at + found.length - tab.getMaxRows());
+        const cols = /company/i.test(String(tab.getRange(1, 1, 1, 1).getValues()[0][0])); // our own headings are still there
+        if (!cols) throw new Error('the first row of My list was changed. Run Set up or repair on an empty My list tab');
+        tab.getRange(at, 1, found.length, heads.length).setValues(found.map(function (x) { return [x.name, x.url === TRACXN ? '' : x.url, x.about, x.sector, x.city, x.founders, x.stage, x.amount, x.lead].map(cell); }));
+      }
+      added += found.length;
+      done[f.getId()] = f.getLastUpdated().getTime();
+      notes.push(plain(f.getName(), 80) + ': ' + (found.length ? found.length + ' companies put on My list' : 'no new company in it'));
+    } catch (e) { notes.push('Couldn\'t read ' + plain(f.getName(), 80) + ': ' + plain(e.message, 120)); }
+  });
+  const keep = {}; Object.keys(done).slice(-150).forEach(function (k) { keep[k] = done[k]; });
+  store.setProperty('DRIVE_DONE', JSON.stringify(keep));
+  return added;
+}
+
+/** Menu: read the exports now, without waiting for the morning. */
+function importNow() {
+  const notes = [], n = fromDrive(SpreadsheetApp.getActive(), notes), text = notes.join('. ') || 'No new Tracxn file found in Drive. Save an export with "tracxn" in its name, or in a folder with that name.';
+  note(text);
+  SpreadsheetApp.getUi().alert('Tracxn files', text + (n ? '. The best ones are researched each morning.' : ''), SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/** The cells of a CSV, Excel or Google Sheets file, as one or more tables. */
+function readTable(f) {
+  const kind = f.getMimeType(), name = f.getName();
+  if (f.getSize() > 15e6) throw new Error('it is larger than 15 MB');
+  if (kind === 'application/vnd.google-apps.spreadsheet') {
+    const r = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + f.getId() + '/export?format=csv', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('Google didn\'t open it');
+    return [Utilities.parseCsv(r.getContentText())];
+  }
+  if (/csv/i.test(kind) || /\.csv$/i.test(name)) return [Utilities.parseCsv(f.getBlob().getDataAsString().replace(/^\ufeff/, ''))];
+  if (/\.xlsx$/i.test(name) || /openxmlformats.*sheet/.test(kind)) return readExcel(f.getBlob());
+  throw new Error('only Excel, CSV and Google Sheets files can be read');
+}
+
+function readExcel(blob) {
+  const parts = {};
+  Utilities.unzip(blob.setContentType('application/zip')).forEach(function (p) { if (/^xl\/(?:sharedStrings|worksheets\/sheet\d+)\.xml$/.test(p.getName())) parts[p.getName()] = p.getDataAsString('UTF-8'); });
+  const words = function (xml) { return (xml.match(/<t(?:\s[^>]*)?>[\s\S]*?<\/t>/g) || []).map(function (t) { return t.replace(/<[^>]+>/g, ''); }).join(''); };
+  const shared = ((parts['xl/sharedStrings.xml'] || '').match(/<si>[\s\S]*?<\/si>/g) || []).map(function (x) { return clean(words(x.replace(/<rPh[\s\S]*?<\/rPh>/g, ''))); });
+  return Object.keys(parts).filter(function (n) { return /sheet\d+/.test(n); }).sort().slice(0, 8).map(function (n) {
+    return (parts[n].match(/<row[\s>][\s\S]*?<\/row>/g) || []).slice(0, 2000).map(function (row) {
+      const out = [], one = /<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g; let m;
+      while ((m = one.exec(row))) {
+        const ref = (m[1].match(/\br="([A-Z]+)\d+"/) || [])[1], type = (m[1].match(/\bt="(\w+)"/) || [])[1], v = ((m[2] || '').match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        const at = ref ? ref.split('').reduce(function (sum, c) { return sum * 26 + c.charCodeAt(0) - 64; }, 0) - 1 : out.length;
+        if (at > 400) continue;
+        while (out.length <= at) out.push('');
+        out[at] = type === 's' ? shared[Number(v)] || '' : type === 'inlineStr' ? clean(words(m[2] || '')) : clean(v || '');
+      }
+      return out;
+    });
+  });
 }
 
 function dig(x, notes) {
@@ -434,7 +528,8 @@ function dig(x, notes) {
 function order(x, fits) {
   let n = 0; const why = [];
   const add = function (points, yes, text) { if (yes) { n += points; why.push(text); } };
-  add(30, fits, x.mine ? x.from || 'on your list' : 'in your sectors');
+  if (x.mine) why.push(x.from || 'on your list');
+  add(30, fits, 'in your sectors');
   add(20, /seed|angel|series\s*a/i.test(x.stage || ''), 'early stage');
   add(20, x.accounts, 'accounts reported');
   add(10, x.founders, 'founders known');

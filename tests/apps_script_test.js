@@ -26,6 +26,7 @@ function world(opts = {}) {
   const tabs = {}, props = { ...(opts.keys || {}) }, mail = [], asked = [], triggers = [], slept = [];
   const book = { getSheetByName: n => tabs[n] || null, insertSheet: n => (tabs[n] = new Tab()), setSpreadsheetTimeZone() {}, getUrl: () => 'https://docs.google.com/spreadsheets/d/x' };
   const res = (c, t, h) => ({ getHeaders: () => h || {}, getResponseCode: () => c, getContentText: () => (typeof t === 'string' ? t : JSON.stringify(t)) });
+  const each = list => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
   const chain = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push('daily') : k === 'build' ? () => 1 : () => chain });
   const box = {
     console: { log() {} }, Date, JSON, Math, Object, String, Number, RegExp, Array, parseInt, encodeURIComponent, isNaN,
@@ -33,10 +34,11 @@ function world(opts = {}) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => !opts.locked, releaseLock() {} }) },
     HtmlService: { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; }, setTitle() { return this; }, addMetaTag() { return this; } }) },
+    DriveApp: { searchFiles: q => { asked.push('drive ' + q); return each(opts.files || []); }, searchFolders: () => each((opts.folders || []).map(files => ({ searchFiles: () => each(files) }))) },
     CacheService: { getScriptCache: () => ({ get: () => props.STEP, put: (k, v) => { props.STEP = v; } }) },
-    ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
+    ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getOAuthToken: () => 'google', getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-    Utilities: { sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
+    Utilities: { unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
     UrlFetchApp: { fetch: (u, o) => { asked.push(u); return opts.web(u, o || {}, res); } },
   };
@@ -233,6 +235,24 @@ const tests = {
     assert.equal(type(3, 'Undo')[1], 'Undone.'); assert.equal(five(), 8);
     type(4, 'x', 2); type(2, 'x', 1, 'News'); type(5, ''); assert.equal(script.length, 0); assert.equal(w.tabs.Chat.rows[4][1], undefined);
     w.box.chatCell(); w.box.chat = null; assert(/needs an AI key/.test((() => { const v = world({ web }); v.box.setup(); return v.box.chat('hi').say; })()));
+  },
+  'picks up Tracxn exports saved in Google Drive, best first'() {
+    const file = (id, name, type, o = {}) => ({ getId: () => id, getName: () => name, getMimeType: () => type, getSize: () => o.size || 900, getLastUpdated: () => new Date(o.at || 1e12), getBlob: () => ({ getDataAsString: () => o.text, setContentType() { return { parts: o.parts }; } }) });
+    const part = (n, t) => ({ getName: () => n, getDataAsString: () => t });
+    const strings = ['Tracxn export', 'Company Name', 'Overview', 'Domain Name', 'Company Stage', 'Exceldemo &amp; Sons', 'UPI payments for shops', 'exceldemo.example', 'Series D'];
+    const s = i => `t="s"><v>${i}</v></c>`, sheet = `<worksheet><sheetData><row r="1"><c r="A1" ${s(0)}</row><row r="3"><c r="B3" ${s(1)}<c r="C3" ${s(2)}<c r="D3" ${s(3)}<c r="F3" ${s(4)}</row><row r="4"><c r="A4"><v>1</v></c><c r="B4" ${s(5)}<c r="C4" ${s(6)}<c r="D4" ${s(7)}<c r="E4"/><c r="F4" ${s(8)}</row></sheetData></worksheet>`;
+    const excel = file('x1', 'Tracxn companies.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', { parts: [part('xl/sharedStrings.xml', '<sst>' + strings.map(t => `<si><t xml:space="preserve">${t}</t></si>`).join('') + '</sst>'), part('xl/worksheets/sheet1.xml', '<worksheet><row r="1"><c r="A1" t="inlineStr"><is><t>About this file</t></is></c></row></worksheet>'), part('xl/worksheets/sheet2.xml', sheet)] });
+    const csv = file('c1', 'list.csv', 'text/csv', { text: '\ufeffCompany Name,Overview,Company Stage\nSeedcsv,lending to farmers,Seed\n=EVIL(1),x,\n' });
+    const w = world({ web: (u, o, res) => u.includes('/export?format=csv') ? (assert.equal(o.headers.Authorization, 'Bearer google'), res(200, 'Startup\nGsheetdemo\n')) : web(u, o, res),
+      files: [excel, file('p1', 'tracxn report.pdf', 'application/pdf')], folders: [[csv, excel, file('g1', 'mine', 'application/vnd.google-apps.spreadsheet')]] });
+    w.box.setup(); w.tabs.Settings.rows.find(r => r[0] === 'Startups per email')[1] = 2; w.box.daily();
+    const L = Object.fromEntries(w.tabs['My list'].rows.slice(1).map(r => [r[0], r]));
+    assert.deepEqual(Object.keys(L), ['Exceldemo & Sons', 'Seedcsv', "'=EVIL(1)", 'Gsheetdemo']); assert.deepEqual(L['Exceldemo & Sons'].slice(1, 4), ['https://exceldemo.example', 'UPI payments for shops', 'Fintech']); assert.equal(L['Exceldemo & Sons'][6], 'Series D');
+    const got = w.tabs.Startups.rows.slice(1), seed = got.find(r => r[1] === 'Seedcsv'); assert(seed && !got.some(r => /Exceldemo/.test(r[1])), 'the early-stage one comes before the late one'); assert(/on your list, in your sectors, early stage/.test(seed[15]));
+    assert.deepEqual([...w.box.listFrom([['Company Name', 'Latest Funded Amount (USD)'], ['A1', 1500000], ['B1', ''], ['C1', 'n/a']], 'h').map(x => x.amount)], ['$1.5 million', '', 'n/a']);
+    assert(/list.csv: 2 companies put on My list/.test(w.mail[0].body) && /Couldn't read tracxn report.pdf/.test(w.mail[0].body)); assert(w.asked.some(a => /^drive title contains 'tracxn'/.test(a)));
+    const n = w.tabs['My list'].rows.length; w.box.sendNow(); assert.equal(w.tabs['My list'].rows.length, n, 'each file is read once');
+    w.tabs.Settings.rows.find(r => r[0] === 'Read Tracxn files from Drive')[1] = 'NO'; w.asked.length = 0; w.box.sendNow(); assert(!w.asked.some(a => a.startsWith('drive')));
   },
   'reads real headline styles'() {
     const w = world({ web }), f = t => { const s = w.box.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); return s && [s.name, s.amount, s.stage, s.lead].join('|'); };

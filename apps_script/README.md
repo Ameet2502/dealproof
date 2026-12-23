@@ -15,6 +15,8 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
 
+**Tracxn exports through Google Drive:** save an export in your Drive with "tracxn" in its name, or in a folder with that name. Each morning the script reads new files (Excel, CSV or Google Sheets), puts the companies on **My list**, ranks them by your sectors and stage, and researches the best few. **Read Tracxn files from Drive now** does it at once. It asks Google for permission to read your Drive and never changes a file there. You run the export yourself, because Tracxn's terms don't allow robots on their site.
+
 If you have a Tracxn account whose rules allow this use, choose **VC Daily**, then **Connect Tracxn**, and sign in on Tracxn's own site. It uses Tracxn's official connector and works only if your plan includes it. It never scrapes their pages.
 
-The script can open only this one Sheet and has no access to your inbox. News stories, your chat messages and the rows the chat reads go to the AI service you choose. Details you pasted or took from Tracxn are left out.
+The script can open only this Sheet, reads your Drive only for files and folders with "tracxn" in the name, and has no access to your inbox. News stories, your chat messages and the rows the chat reads go to the AI service you choose. Details you pasted or took from Tracxn are left out.
