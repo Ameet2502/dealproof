@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "_bits.html" import rows %}{% block title %}Dashboard, DealProof{% endblock %}
+{% block body %}
+<h1 class="hide">Dashboard</h1>
+<form class="askbox" method="get" action="/ask"><label for="q">What are you looking for?</label><div><input id="q" name="q" type="search" maxlength="500" placeholder="Seed lending startups in Pune raising under 10 crore"><button class="main">Find</button></div></form>
+{% if not n %}<section class="panel"><h2>Start with some startups</h2><p>Import a Tracxn or Excel list, or load the demo to see every page working with invented companies.</p><div class="acts"><form method="post" action="/demo"><button class="main">Load the demo</button></form><a class="btn" href="/queue#import">Import a list</a></div></section>{% endif %}
+{% if n %}
+<dl class="tally"><div><dt>To review</dt><dd><a href="/queue">{{ waiting_n }}</a></dd></div><div><dt>Shortlisted</dt><dd><a href="/queue?status=shortlisted">{{ short }}</a></dd></div><div><dt>Passed</dt><dd><a href="/queue?status=passed">{{ passed }}</a></dd></div><div><dt>Deal checks</dt><dd><a href="/deals">{{ deals_n }}</a></dd></div><div><dt>Email drafts</dt><dd><a href="/outreach">{{ drafts }}</a></dd></div></dl>
+<section><div class="row"><h2>Review these first</h2><a href="/queue">Whole queue</a></div>
+<p class="soft">The bars show, in order: {% for v in PARTS.values() %}{{ v[0]|lower }}{{ ', ' if not loop.last }}{% endfor %}. A slash means the number isn't known.</p>
+{% if top %}{{ rows(top, PARTS, act=True) }}{% else %}<p>You've reviewed everything. Import more or run the agents.</p>{% endif %}</section>
+<div class="pair"><section><h2>Startups by sector</h2>{% set most = sectors[0][1] %}<ul class="bars">{% for name, count in sectors %}<li><a href="/queue?sector={{ name|urlencode }}">{{ name }}</a><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="fill" width="{{ (count / most * 100)|round(1) }}" height="10" rx="1"/></svg><span>{{ count }}</span></li>{% endfor %}</ul></section>
+<section><h2>Heating up</h2>{% if hot %}<ul class="plain">{% for t in hot %}<li><a href="/queue?sector={{ (t.sector if t.subsector.startswith('All ') else t.sector ~ ' / ' ~ t.subsector)|urlencode }}">{{ t.subsector }}</a><p class="soft">{{ t.why }}</p></li>{% endfor %}</ul>{% else %}<p class="soft">Not enough funding dates or news yet.</p>{% endif %}</section></div>
+{% endif %}
+<div class="pair"><section><h2>Needs attention</h2>{% if alerts %}<ul class="plain">{% for a in alerts %}<li class="{{ a.level }}"><a href="/deals/{{ a.id }}">{{ a.name }}</a><p>{{ a.text }}</p></li>{% endfor %}</ul>{% else %}<p class="soft">No portfolio warnings.</p>{% endif %}
+{% if deals %}<h2 class="gap">Latest deal checks</h2><ul class="plain">{% for d in deals %}<li><a href="/deals/{{ d.id }}">{{ d.name }}</a><p class="soft">{% if d.status == 'done' %}{{ d.headline }}{% elif d.status == 'failed' %}Could not be checked{% else %}{{ d.stage }}{% endif %}</p></li>{% endfor %}</ul>{% endif %}</section>
+<section><div class="row"><h2>Agents</h2><form method="post" action="/flow"><button class="small go"{% if running %} disabled{% endif %}>{{ 'Running' if running else 'Run them now' }}</button></form></div>
+{% if flow_run %}<ol class="trace">{% for s in flow_run.steps %}<li class="{{ s.state }}"><b>{{ s.agent }}</b><span class="mark">{{ {'done':'Done','skipped':'Nothing to do','failed':'Failed'}[s.state] }}</span><p>{{ s.said }}</p></li>{% endfor %}</ol>{% else %}<p class="soft">Runs scout, scoring, trends, market research and outreach drafts in order, and shows what each one did.</p>{% endif %}</section></div>
+{% if has_demo %}<form method="post" action="/demo"><button class="link" name="remove" value="1">Remove the demo startups</button></form>{% endif %}
+{% endblock %}

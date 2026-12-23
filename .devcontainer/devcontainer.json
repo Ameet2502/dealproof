@@ -1,0 +1,8 @@
+{
+  "name": "DealProof",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "pip install -r requirements.txt && test -f .env || cp .env.example .env",
+  "postAttachCommand": "python -m dealproof",
+  "forwardPorts": [8000],
+  "portsAttributes": {"8000": {"label": "DealProof", "onAutoForward": "openBrowser", "visibility": "private"}}
+}

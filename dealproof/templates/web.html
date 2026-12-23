@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% from "_bits.html" import rows %}{% block title %}Web results, DealProof{% endblock %}
+{% block body %}
+<h1>From the web</h1><p>{{ q }}</p>
+{% if hits %}<section><h2>Startups found</h2><p class="soft">{{ added }} new in your queue. Each name was quoted from a page below. Check it before you act.</p>{{ rows(hits, PARTS, act=True) }}</section>{% endif %}
+{% if points %}<section><h2>What the pages say</h2><ul class="plain">{% for p in points %}<li><p>“{{ p.quote }}”</p><a href="{{ p.url }}" target="_blank" rel="noopener noreferrer">{{ p.title }}</a></li>{% endfor %}</ul></section>{% endif %}
+<section><h2>Pages</h2>{% if links %}<ul class="plain">{% for l in links %}<li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.title }}</a></li>{% endfor %}</ul>{% else %}<p>The search found nothing. Try fewer words.</p>{% endif %}</section>
+<p><a href="/ask?q={{ q|urlencode }}">Back to your results</a></p>
+{% endblock %}

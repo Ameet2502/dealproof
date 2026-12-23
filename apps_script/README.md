@@ -1,0 +1,14 @@
+# The daily engine in a Google Sheet
+
+It runs on Google's computers with your laptop off, sends from your own Gmail, and needs no app password. It works without Claude and without Tracxn.
+
+1. Open [sheets.new](https://sheets.new) in the Google account that should get the email. Name the Sheet **VC Daily**.
+2. Open **Extensions**, then **Apps Script**. Delete what is there, paste everything from `Code.gs`, and press the save icon.
+3. In the menu next to **Debug**, choose **setup**. Press **Run**, then **Review permissions**, choose your account and allow access. Google shows a warning because the script is your own and not in its store. Press **Advanced**, then **Go to project**.
+4. Go back to the Sheet and reload the page. A **VC Daily** menu appears next to Help.
+5. Open **VC Daily**, then **Add or change a key**, and add your keys: Tavily or Exa for web search, Groq or Gemini for reasoning. Keys are saved in the script's private storage, not in the Sheet. Anyone you make an **editor** of the Sheet can also open the script and use them, so share it as **Viewer**.
+6. Choose **VC Daily**, then **Send today's email now** to get the first one. After that it comes at about 7:48 every morning.
+
+Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed in the **Startups** tab. To score them in the full app, download that tab as CSV and use **Import a list**.
+
+The script can open only this one Sheet and has no access to your inbox. News stories go to the AI service you choose. Nothing private is sent.

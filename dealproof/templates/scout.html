@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Scout, DealProof{% endblock %}
+{% block body %}
+<h1>Scout</h1>
+<section class="panel"><h2>What are you looking for?</h2><form method="post" action="/scout"><div class="grid">
+<div><label for="want">Themes, separated by commas</label><textarea id="want" name="want" rows="3" maxlength="1000" placeholder="accounting, MSME, invoicing, B2B SaaS">{{ t.want or '' }}</textarea></div>
+<div><label for="avoid">Skip anything mentioning</label><textarea id="avoid" name="avoid" rows="3" maxlength="1000" placeholder="crypto, gaming">{{ t.avoid or '' }}</textarea></div></div>
+<button class="main">Save and search now</button>
+<p class="hint">Reads startup news and Hacker News by itself through the day. {% if t.last_run %}Last run: {{ t.last_run.strftime('%d %b, %H:%M') }} UTC.{% elif t.want %}Starting within a minute. Reload to see results.{% endif %}{% if t.problems %} Couldn't reach: {{ t.problems }}.{% endif %}</p></form></section>
+<section><div class="row"><h2>{{ 'Saved' if show == 'saved' else 'New' }} leads <span class="soft">{{ leads|length }}</span></h2><nav><a href="/scout">New</a><a href="/scout?show=saved">Saved</a></nav></div>
+{% if leads %}<ul class="leads">{% for l in leads %}<li><div><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.startup or l.title }}</a>{% if l.startup %}<p>{{ l.does or l.title }}</p>{% endif %}<p class="soft">{{ l.source }}. {{ l.why|capitalize }}.</p></div>
+<form method="post" action="/scout/{{ l.id }}">{% if show == 'new' %}<button name="status" value="saved" class="small">Save</button>{% endif %}<button name="status" value="hidden" class="small">Hide</button></form></li>{% endfor %}</ul>
+{% else %}<p class="soft">{% if show == 'saved' %}No saved leads yet.{% elif t.want %}No new matches. Try broader themes.{% else %}Add a few themes above to start.{% endif %}</p>{% endif %}</section>
+{% endblock %}

@@ -1,0 +1,62 @@
+name: Tests
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  every-computer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "${{ matrix.python }}", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q tests
+      - name: The Google Sheet version
+        run: node tests/apps_script_test.js
+      - name: Every agent on its demo case
+        run: python -m dealproof.doctor
+        env: {PYTHONUTF8: "1"}
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready" --health-interval 3s --health-retries 20
+    env: {DATABASE_URL: "postgresql://postgres:test@localhost:5432/postgres"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt && python -m pytest -q tests
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it, start it and open it
+        run: |
+          docker build -t dealproof .
+          docker run -d --name app -p 8000:8000 -e TEAMS=Demo:demo-code dealproof
+          for i in $(seq 30); do curl -fs localhost:8000/health && exit 0; sleep 1; done
+          docker logs app; exit 1
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install bandit pip-audit && bandit -q -r dealproof -ll
+      # CVE-2026-137940 is in Pillow and has no fixed version yet (23 Dec 2026). Remove this line once it does.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940

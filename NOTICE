@@ -1,0 +1,10 @@
+The lead-scoring approach in dealproof/scout.py is adapted from AgentScout
+(always_on_agents/always_on_hn_briefing_agent) in
+https://github.com/Shubhamsaboo/awesome-llm-apps, Apache License 2.0.
+It was rewritten and changed. The licence text is in licenses/.
+
+The clause-by-clause term sheet review and the critic panel follow ideas from the
+same repository (ai_legal_agent_team and llm_panel_agent_team). Their code is new.
+
+The Anek Latin font is by the Anek Project Authors, SIL Open Font License 1.1.
+Its licence text is in licenses/.

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% from "_bits.html" import rows %}{% block title %}Review queue, DealProof{% endblock %}
+{% block body %}
+<div class="row"><h1>Review queue</h1><a href="/queue.csv">Download as CSV</a></div>
+{% if said %}<p class="note" role="status">{{ said }}</p>{% endif %}
+<form class="filters" method="get" action="/queue">
+<div><label for="sector">Sector</label><select id="sector" name="sector"><option value="">All sectors</option>{% for s, subs in MAP.items() %}<optgroup label="{{ s }}"><option value="{{ s }}"{% if sector == s %} selected{% endif %}>All of {{ s|lower if s != 'AI' else s }}</option>{% for b in subs %}<option value="{{ s }} / {{ b }}"{% if sector == s ~ ' / ' ~ b %} selected{% endif %}>{{ b }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+<div><label for="stage">Stage</label><select id="stage" name="stage"><option value="">All stages</option>{% for x in STAGES %}<option value="{{ x }}"{% if stage == x %} selected{% endif %}>{{ x|capitalize }}</option>{% endfor %}</select></div>
+<div><label for="status">Show</label><select id="status" name="status">{% for v, t in [('new','To review'),('shortlisted','Shortlisted'),('passed','Passed'),('all','Everything')] %}<option value="{{ v }}"{% if show == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+<div><label for="sort">Order by</label><select id="sort" name="sort"><option value="priority">Priority</option>{% for k, v in PARTS.items() %}<option value="{{ k }}"{% if sort == k %} selected{% endif %}>{{ v[0] }}</option>{% endfor %}</select></div>
+<button class="main">Show</button></form>
+{% if learned %}<section class="note"><p>Your shortlist suggests different weights: {% for k, v in PARTS.items() %}{{ v[0]|lower }} {{ learned[k] }}{{ ', ' if not loop.last }}{% endfor %}.</p><form method="post" action="/fund/learn"><button class="small go">Use these weights</button></form></section>{% endif %}
+<section><p class="soft">{{ total }} of {{ all_n }} startups.{% if total > 200 %} Showing the first 200.{% endif %} Bars, in order: {% for v in PARTS.values() %}{{ v[0]|lower }}{{ ', ' if not loop.last }}{% endfor %}.</p>
+{% if total %}{{ rows(shown, PARTS, act=True) }}{% elif all_n %}<p>Nothing matches these filters. Choose All sectors to see the rest.</p>{% else %}<p>No startups yet. Import a list below.</p>{% endif %}</section>
+<section class="panel" id="import"><h2>Import a list</h2><form method="post" action="/import" enctype="multipart/form-data"><div class="grid">
+<div><label for="sheet">Excel or CSV file</label><input id="sheet" name="sheet" type="file" required accept=".xlsx,.csv"><p class="hint">A Tracxn or Crunchbase export, or your own list. Columns are matched by name.</p></div>
+<div><label for="rate">Rupees per dollar</label><input id="rate" name="rate" inputmode="decimal" placeholder="90"><p class="hint">Only needed if the file has dollar figures.</p></div>
+<div><label for="source">Where it's from</label><input id="source" name="source" maxlength="60" placeholder="Tracxn"></div></div>
+<button class="main">Import list</button></form><p class="hint">Importing a newer file updates the startups you already have. Your decisions stay.</p></section>
+{% endblock %}

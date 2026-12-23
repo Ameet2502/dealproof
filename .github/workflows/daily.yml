@@ -1,0 +1,52 @@
+name: Daily email
+# Runs on GitHub's computers, so your laptop can be off.
+# Add your keys under Settings, Secrets and variables, Actions. See README.
+on:
+  schedule: [{cron: "48 7 * * *", timezone: "Asia/Kolkata"}]
+  workflow_dispatch:
+permissions: {contents: read, actions: write}
+concurrency: daily-email
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VC_DIGEST_TO: ${{ secrets.VC_DIGEST_TO }}
+      VC_SMTP_HOST: ${{ secrets.VC_SMTP_HOST }}
+      VC_SMTP_PORT: ${{ secrets.VC_SMTP_PORT }}
+      VC_SMTP_USER: ${{ secrets.VC_SMTP_USER }}
+      VC_SMTP_PASSWORD: ${{ secrets.VC_SMTP_PASSWORD }}
+      VC_MAIL_FROM: ${{ secrets.VC_MAIL_FROM }}
+      TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+      EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+      BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+      SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+      LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+      LLM_MODEL: ${{ secrets.LLM_MODEL }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM2_BASE_URL: ${{ secrets.LLM2_BASE_URL }}
+      LLM2_MODEL: ${{ secrets.LLM2_MODEL }}
+      LLM2_API_KEY: ${{ secrets.LLM2_API_KEY }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      DIGEST_TEAM: ${{ vars.DIGEST_TEAM }}
+      DIGEST_SECTORS: ${{ vars.DIGEST_SECTORS }}
+    steps:
+      - name: Stop quietly until the mailbox is set up
+        id: ready
+        run: if [ -n "$VC_DIGEST_TO" ] && [ -n "$VC_SMTP_HOST" ]; then echo "yes=1" >> "$GITHUB_OUTPUT"; else echo "::notice::Add the VC_ secrets to start the daily email."; fi
+      - if: steps.ready.outputs.yes
+        uses: actions/checkout@v4
+      - if: steps.ready.outputs.yes
+        uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      # Remembers what was already sent. Holds public news only. With DATABASE_URL set, your own database is used instead.
+      - if: steps.ready.outputs.yes && env.DATABASE_URL == ''
+        uses: actions/cache@v4
+        with: {path: dealproof.db, key: "daily-${{ github.run_id }}", restore-keys: daily-}
+      - if: steps.ready.outputs.yes
+        run: pip install -r requirements.txt && python -m dealproof.digest
+      # GitHub switches off schedules in public repositories after 60 days without activity. This keeps it on.
+      - if: always()
+        run: gh workflow enable daily.yml --repo "$GITHUB_REPOSITORY"
+        env: {GH_TOKEN: "${{ github.token }}"}

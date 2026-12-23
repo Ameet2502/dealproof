@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block title %}Deals, DealProof{% endblock %}
+{% block body %}
+<section class="panel new"><h1>Check a new deal</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/deals" enctype="multipart/form-data">
+<div class="grid">
+<div><label for="deck">Pitch deck</label><input id="deck" name="deck" type="file" multiple required accept=".pdf,.pptx,.docx,.txt">
+<p class="hint">PDF or PowerPoint. Choose several to check many startups at once.</p></div>
+<div><label for="name">Startup name</label><input id="name" name="name" maxlength="200">
+<p class="hint">Leave empty to use the file name.</p></div>
+<div><label for="documents">Documents from the founder</label><input id="documents" name="documents" type="file" multiple accept=".pdf,.pptx,.docx,.xlsx,.csv,.txt">
+<p class="hint">Accounts, GST returns, share register.</p></div>
+<div><label for="official">Official copies you got yourself</label><input id="official" name="official" type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt">
+<p class="hint">For example, filings you downloaded from MCA.</p></div>
+</div>
+<button class="main">Check deal</button>
+{% if not model %}<p class="hint">Running on built-in rules only. Add an AI model in .env to understand decks worded in unusual ways.</p>{% endif %}
+</form></section>
+
+<section><div class="row"><h2>Deals <span class="soft">{{ total }}</span></h2>
+<form class="search" method="get" action="/deals"><label class="hide" for="q">Search deals</label><input id="q" name="q" type="search" placeholder="Search by name" value="{{ q }}"></form></div>
+{% if deals %}<ul class="deals">{% for d in deals %}
+<li><a href="/deals/{{ d.id }}"><b>{{ d.name }}</b>
+<span class="state {{ d.status }}">{% if d.status == 'done' %}{{ d.headline }}{% elif d.status == 'failed' %}Could not be checked{% else %}{{ d.stage }}{% endif %}</span>
+<span class="soft">{% if d.status == 'done' %}{{ d.contradicted }} contradicted{% endif %}{% if d.decision %}. {{ d.decision|capitalize }}{% endif %}</span>
+<time class="soft">{{ d.created_at.strftime('%d %b %Y') }}</time></a></li>{% endfor %}</ul>
+{% else %}<p class="soft">{% if q %}No deal matches “{{ q }}”.{% else %}Nothing here yet. Upload a deck above to start.{% endif %}</p>{% endif %}
+<p class="pages">{% if p > 1 %}<a href="/deals?p={{ p - 1 }}&q={{ q|urlencode }}">Newer</a>{% endif %} {% if more %}<a href="/deals?p={{ p + 1 }}&q={{ q|urlencode }}">Older</a>{% endif %}</p>
+</section>
+{% endblock %}

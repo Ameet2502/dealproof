@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Portfolio, DealProof{% endblock %}
+{% block body %}
+<h1>Portfolio report</h1><p class="soft">{{ team }}, as of {{ today.strftime('%d %B %Y') }}</p>
+{% if not rows %}<section class="panel"><p>Nothing here yet. Open a deal, set your decision to “Invested” and add the amount.</p></section>{% endif %}
+{% if total %}<section class="verdict"><dl class="fund">
+<div><dt>Invested</dt><dd>{{ total.cost|money }}</dd></div><div><dt>Current value</dt><dd>{{ total.value|money }}</dd></div><div><dt>Returned</dt><dd>{{ total.returned|money }}</dd></div>
+<div><dt>TVPI</dt><dd>{{ '%.2f'|format(total.tvpi) }}x</dd></div><div><dt>DPI</dt><dd>{{ '%.2f'|format(total.dpi) }}x</dd></div><div><dt>IRR</dt><dd>{% if total.irr is not none %}{{ '%.1f'|format(total.irr) }}%{% else %}Not shown{% endif %}</dd></div></dl>
+<p class="hint">Before fees, carry and expenses, so an LP's own return is lower. {{ total.irr_note }}</p></section>{% endif %}
+{% if rows %}<section><h2>Needs attention</h2>{% set ns = namespace(n=0) %}<ul class="flags">{% for r in rows %}{% for sev, text in r.alerts %}{% set ns.n = ns.n + 1 %}<li class="{{ sev }}"><b>{{ r.name }}</b><p>{{ text }}</p></li>{% endfor %}{% endfor %}</ul>{% if not ns.n %}<p>Nothing stands out in the latest updates.</p>{% endif %}</section>
+<section><h2>Companies</h2><div class="ledger">{% for r in rows %}<article><header><h3><a href="/deals/{{ r.id }}#investment">{{ r.name }}</a></h3>{% if r.money %}<span>{{ '%.1f'|format((r.money.value + r.money.returned) / r.money.cost) }}x</span>{% endif %}</header>
+{% if r.money %}<p>{{ r.money.cost|money }} invested on {{ r.money.date }}. Now valued at {{ r.money.value|money }} ({{ r.money.value_basis }}).{% if r.money.returned %} {{ r.money.returned|money }} returned.{% endif %}</p>{% else %}<p class="soft">Amount not entered.</p>{% endif %}
+{% if r.updates %}{% set u = r.updates[0] %}<p>{{ u.month }}: {% if u.revenue is defined %}monthly revenue {{ u.revenue|money }}. {% endif %}{% if u.cash is defined %}Cash {{ u.cash|money }}. {% endif %}{% if r.runway %}Runway {{ '%.0f'|format(r.runway) }} months. {% endif %}{% if u.customers is defined %}{{ '%.0f'|format(u.customers) }} customers. {% endif %}{% if u.employees is defined %}Team of {{ '%.0f'|format(u.employees) }}.{% endif %}</p>{% if u.note %}<p>{{ u.note }}</p>{% endif %}{% endif %}</article>{% endfor %}</div>
+<p class="hint">Numbers come from founders' updates and the values you entered. Print this page to make an LP report. Have your auditor or fund administrator confirm valuations before it goes to LPs.</p></section>{% endif %}
+{% endblock %}

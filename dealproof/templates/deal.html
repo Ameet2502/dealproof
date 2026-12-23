@@ -1,0 +1,106 @@
+{% extends "base.html" %}{% block title %}{{ deal.name }}, DealProof{% endblock %}
+{% block body %}
+<p class="noprint"><a href="/deals">All deals</a></p>
+<h1>{{ deal.name }}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if waiting %}<section class="panel" role="status"><h2>{{ deal.stage }}</h2><p>This page updates by itself. You can leave and come back.</p></section>
+{% elif deal.status == 'failed' %}<section class="panel stop"><h2>This deal could not be checked</h2><p>{{ deal.error }}</p></section>{% endif %}
+
+{% if r and not waiting and deal.status == 'done' %}
+<section class="verdict"><h2>{{ r.next_step.title }}</h2><p>{{ r.next_step.why }}</p>
+<dl class="counts">{% for s in ['contradicted','not_proven','supported','verified'] %}<div class="{{ s }}"><dt>{{ STATUS[s] }}</dt><dd>{{ r.counts[s] }}</dd></div>{% endfor %}</dl></section>
+{% if r.ai_view and r.ai_view.summary %}<p class="lead">{{ r.ai_view.summary }}</p>{% endif %}
+<p class="entity"><b>Company:</b> {{ r.entity.legal_name or 'not identified' }}{% if r.entity.company_id %} ({{ r.entity.company_id }}){% endif %}. {{ r.entity.note }}</p>
+
+<section><h2>The case against</h2><ol class="against">{% for x in r.case_against %}<li>{{ x }}</li>{% endfor %}</ol>
+{% if r.ai_view and (r.ai_view.against or r.ai_view.must_be_true) %}
+<h3>Commercial risks raised by the AI critic</h3><ul>{% for x in r.ai_view.against %}<li>{{ x }}</li>{% endfor %}</ul>
+<h3>What must be true for this to work</h3><ul>{% for x in r.ai_view.must_be_true %}<li>{{ x }}</li>{% endfor %}</ul>
+<p class="hint">Written by {{ r.meta.model }}. These are opinions, not checked facts.</p>{% endif %}
+{% for v in r.panel or [] %}<h3>Second opinion: {{ v.model }}</h3>{% if v.error %}<p class="soft">This model didn't answer ({{ v.error }}).</p>{% endif %}<ul>{% for x in v.against %}<li>{{ x }}</li>{% endfor %}</ul>{% endfor %}</section>
+
+<section><h2>Claim by claim</h2>
+<div class="ledger">{% for c in r.claims %}<article class="{{ c.status }}">
+<header><h3>{{ c.label }}</h3><span class="tag">{{ STATUS[c.status] }}</span></header>
+<div class="two"><div><h4>The deck says</h4><p>“{{ c.quote }}”</p><p class="soft">{{ c.file }}, page {{ c.page }}</p></div>
+<div><h4>What we found</h4><p>{{ c.reason }}</p>{% for e in c.evidence %}<p class="soft">{{ e }}</p>{% endfor %}</div></div></article>{% else %}<p>No checkable claims were found in this deck.</p>{% endfor %}</div></section>
+
+{% if r.terms %}<section><h2>Term sheet</h2><p class="soft">{{ r.terms.file }}</p>
+{% set m = r.terms.math %}{% if m.investment or m.pre or m.post %}<p>{% if m.investment %}Investment {{ m.investment }}. {% endif %}{% if m.pre %}Pre-money {{ m.pre }}. {% endif %}{% if m.post %}Post-money {{ m.post }}. {% endif %}{% if m.stake is not none %}Stake {{ '%g'|format(m.stake) }}%.{% endif %}</p>{% endif %}
+{% for x in m.problems %}<p class="error">{{ x }}</p>{% endfor %}
+<div class="ledger">{% for c in r.terms.clauses %}<article class="{{ {'unusual':'contradicted','check':'not_proven','usual':'verified'}[c.level] }}"><header><h3>{{ c.title }}</h3><span class="tag">{{ {'unusual':'Unusual','check':'Check','usual':'Common'}[c.level] }}</span></header>
+<div class="two"><div><h4>The term sheet says</h4><p>“{{ c.quote }}”</p></div><div><h4>What it means</h4><p>{{ c.why }}</p></div></div></article>{% endfor %}</div>
+{% if r.terms.missing %}<p><b>Not found:</b> {{ r.terms.missing|join(', ') }}.</p>{% endif %}{% if r.terms.note %}<p>{{ r.terms.note }}</p>{% endif %}
+<p class="hint">Compared with common early-stage practice. This isn't legal advice, so have a lawyer read it before anyone signs.</p></section>{% endif %}
+
+{% if r.market %}<section><h2>Market</h2><p class="soft">Searched for: {{ r.market.query }}</p>
+{% if r.market.competitors %}<h3>Competitors found</h3><ul>{% for c in r.market.competitors %}<li><b>{{ c.name }}</b>: {{ c.does }}<p class="soft">“{{ c.quote }}” <a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.site }}</a></p></li>{% endfor %}</ul>{% endif %}
+{% if r.market.facts %}<h3>Market facts</h3><ul>{% for c in r.market.facts %}<li>“{{ c.quote }}” <a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.site }}</a></li>{% endfor %}</ul>{% endif %}
+{% if not r.market.competitors and r.market.links %}<ul>{% for l in r.market.links %}<li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.title }}</a></li>{% endfor %}</ul>{% endif %}
+{% if r.market.note %}<p>{{ r.market.note }}</p>{% endif %}<p class="hint">From the open web. Check a source before you quote it.</p></section>{% endif %}
+
+{% if r.flags %}<section><h2>Red flags</h2><ul class="flags">{% for f in r.flags %}<li class="{{ f.severity }}"><b>{{ f.title }}</b> <span class="sev">{{ f.severity }}</span><p>{{ f.detail }}</p>{% if f.source %}<p class="soft">{{ f.source }}</p>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+
+<section><h2>Questions for the founder</h2><ol class="asks">{% for q in r.questions %}<li><p>{{ q.ask }}</p><p class="soft">{{ q.why }}</p></li>{% endfor %}</ol></section>
+
+{% if r.calls %}<section><h2>What your calls said</h2>{% if r.calls.points %}<ul>{% for c in r.calls.points %}<li><b>{{ 'Supports' if c.stance == 'supports' else 'Disagrees with' }}</b> {{ c.claim }}<p class="soft">Your notes: “{{ c.quote }}”</p></li>{% endfor %}</ul>{% endif %}
+{% for c in r.calls.concerns %}<p>Concern: “{{ c }}”</p>{% endfor %}{% if r.calls.note %}<p>{{ r.calls.note }}</p>{% endif %}<p class="hint">Calls don't change a claim's status. Only records do.</p></section>{% endif %}
+<section class="noprint"><h2>Reference calls</h2>{% for s in r.call_scripts %}<details><summary>{{ s.who }}: {{ s.questions|length }} questions</summary><ol>{% for q in s.questions %}<li>{{ q }}</li>{% endfor %}</ol></details>{% endfor %}</section>
+
+<section class="limits"><h2>Limits of this check</h2><ul><li>{{ r.data_age }}</li>
+{% for w in r.warnings %}<li>{{ w }}</li>{% endfor %}
+{% if r.counts.supported %}<li>“Matches founder's papers” means the founder supplied the proof. Get an official copy before relying on it.</li>{% endif %}
+{% if r.meta.rejected_ai_items %}<li>{{ r.meta.rejected_ai_items }} item(s) the AI reported were thrown out because the quote or number wasn't in the file.</li>{% endif %}
+{% if r.meta.mode == 'rules' %}<li>No AI model was used, so claims worded in unusual ways may have been missed. Read the deck yourself too.</li>{% endif %}
+<li>This is a screening aid. It isn't legal, tax or investment advice.</li></ul></section>
+{% endif %}
+
+{% if not waiting %}
+{% if deal.status == 'done' %}<section class="panel{% if not payback %} noprint{% endif %}" id="returns"><h2>What could this pay back?</h2>
+{% if payback_problem %}<p class="error" role="alert">{{ payback_problem }}</p>{% endif %}
+<form class="noprint" method="get" action="/deals/{{ deal.id }}#returns"><div class="grid">
+{% for key, label, eg in [('cheque','Your cheque (₹)','2 crore'),('post_money','Post-money valuation (₹)','40 crore'),('years','Years to exit','6'),('dilution','Dilution in later rounds (%)','45'),('bear','Bear exit value (₹)','20 crore'),('base','Base exit value (₹)','250 crore'),('bull','Bull exit value (₹)','1000 crore')] %}
+<div><label for="{{ key }}">{{ label }}</label><input id="{{ key }}" name="{{ key }}" value="{{ given.get(key, '') }}" placeholder="{{ eg }}"{% if key not in ('years','dilution') %} required{% endif %}></div>{% endfor %}</div>
+<button class="main">Work it out</button></form>
+{% if payback %}<p>You'd own <b>{{ '%.1f'|format(payback.entry_stake) }}%</b> now and <b>{{ '%.1f'|format(payback.final_stake) }}%</b> at exit.</p>
+<table><thead><tr><th>Case</th><th>Exit value</th><th>You get</th><th>Multiple</th><th>IRR</th></tr></thead><tbody>{% for x in payback.rows %}<tr><td>{{ x.case }}</td><td>{{ x.exit|money }}</td><td>{{ x.back|money }}</td><td>{{ '%.1f'|format(x.multiple) }}x</td><td>{{ '%.0f'|format(x.irr) }}%</td></tr>{% endfor %}</tbody></table>
+<p>{% for m, v in payback.needed %}To make {{ m }}x, the company must sell for {{ v|money }}. {% endfor %}</p><p class="hint">Your own assumptions, before tax and fees. Liquidation preferences aren't included, and they matter most in the bear case.</p>{% endif %}</section>{% endif %}
+
+<section class="panel noprint" id="records"><h2>Add evidence and check again</h2>
+<p>Look these up on the free public sites and enter what you find. Results you enter count as independent records.</p>
+<form method="post" action="/deals/{{ deal.id }}/evidence" enctype="multipart/form-data">
+{% for s in sites %}<fieldset><legend>{{ s.site }}</legend><p class="hint">{{ s.how }} <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">Open site</a></p><div class="grid">
+{% for key, label, kind in s.fields %}<div><label for="{{ key }}">{{ label }}</label><input id="{{ key }}" name="{{ key }}" value="{{ lookups.get(key, '') }}" {% if kind == 'number' %}type="number" min="0"{% elif kind == 'date' %}type="date"{% endif %}{% if kind == 'money' %} placeholder="85 lakh"{% endif %}></div>{% endfor %}</div></fieldset>{% endfor %}
+<fieldset><legend>Market and calls</legend><label for="sells">What does the startup sell?</label><input id="sells" name="sells" maxlength="160" value="{{ lookups.get('sells', '') }}" placeholder="Accounting software for wholesale traders">
+<p class="hint">{% if search_on %}These words are sent to a web search service. Nothing from the deck is.{% else %}Market research needs a search key in .env.{% endif %}</p>
+<label for="call_notes">Notes from reference calls</label><textarea id="call_notes" name="call_notes" rows="4" maxlength="12000">{{ lookups.get('call_notes', '') }}</textarea></fieldset>
+<div class="grid"><div><label for="documents">More documents from the founder</label><input id="documents" name="documents" type="file" multiple></div>
+<div><label for="official">Official copies you got yourself</label><input id="official" name="official" type="file" multiple></div>
+<div><label for="termsheet">Term sheet</label><input id="termsheet" name="termsheet" type="file" accept=".pdf,.docx,.txt"></div></div>
+<button class="main">Check again</button></form></section>
+
+<section class="panel noprint" id="decision"><h2>Your decision</h2><p>Write down why, so you can look back and see whether you were right.</p>
+<form method="post" action="/deals/{{ deal.id }}/decision"><label for="d">Decision</label>
+<select id="d" name="decision">{% for v, t in [('', 'Not decided'), ('tracking', 'Keep tracking'), ('passed', 'Passed'), ('invested', 'Invested')] %}<option value="{{ v }}"{% if deal.decision == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+<label for="note">Reason</label><textarea id="note" name="note" rows="3" maxlength="4000">{{ deal.decision_note }}</textarea>
+<button class="main">Save decision</button>{% if deal.decided_at %} <span class="soft">Saved {{ deal.decided_at.strftime('%d %b %Y') }}</span>{% endif %}</form></section>
+
+{% if deal.decision == 'invested' %}<section class="panel noprint" id="investment"><h2>Your investment</h2>
+<form method="post" action="/deals/{{ deal.id }}/holding"><div class="grid">{% set h = own.money %}
+<div><label for="cost">Amount invested (₹)</label><input id="cost" name="cost" required value="{{ '%.0f'|format(h.cost) if h else '' }}" placeholder="2 crore"></div>
+<div><label for="when">Date invested</label><input id="when" name="when" type="date" required value="{{ h.date if h else '' }}"></div>
+<div><label for="value">Current value (₹)</label><input id="value" name="value" value="{{ '%.0f'|format(h.value) if h else '' }}"><p class="hint">Leave empty to hold it at cost.</p></div>
+<div><label for="basis">How you valued it</label><input id="basis" name="basis" maxlength="200" value="{{ h.value_basis if h else '' }}" placeholder="Price of last round"></div>
+<div><label for="returned">Money returned so far (₹)</label><input id="returned" name="returned" value="{{ '%.0f'|format(h.returned) if h and h.returned else '' }}"></div></div><button class="main">Save investment</button></form>
+<h3 class="gap">Add a founder update</h3><form method="post" action="/deals/{{ deal.id }}/update"><div class="grid">
+<div><label for="month">Month (YYYY-MM)</label><input id="month" name="month" type="month" required pattern="20[0-9][0-9]-[0-1][0-9]" placeholder="2026-11"></div>
+{% for key, label in [('revenue','Monthly revenue (₹)'),('cash','Cash in bank (₹)'),('burn','Monthly burn (₹)'),('customers','Customers'),('employees','Team size')] %}<div><label for="u-{{ key }}">{{ label }}</label><input id="u-{{ key }}" name="{{ key }}"></div>{% endfor %}</div>
+<label for="pasted">Or paste the founder's update</label><textarea id="pasted" name="pasted" rows="4" maxlength="20000"></textarea><p class="hint">The numbers are read from the text. Anything you type in the boxes wins.</p>
+<label for="unote">Note for the LP report</label><textarea id="unote" name="note" rows="2" maxlength="2000"></textarea><button class="main">Save update</button></form>
+{% if own.updates %}<h3>Updates</h3><div class="scroll"><table><thead><tr><th>Month</th><th>Revenue</th><th>Cash</th><th>Burn</th><th>Customers</th></tr></thead><tbody>{% for u in own.updates[:12] %}<tr><td>{{ u.month }}</td>{% for k in ['revenue','cash','burn'] %}<td>{{ u[k]|money if u[k] is defined else '' }}</td>{% endfor %}<td>{{ '%.0f'|format(u.customers) if u.customers is defined else '' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p><a href="/portfolio">Open the portfolio report</a></p></section>{% endif %}
+
+<section class="noprint files"><h2>Files</h2><ul>{% for n, role, official in files %}<li>{{ n }} <span class="soft">{{ 'deck' if role == 'deck' else 'term sheet' if role == 'termsheet' else ('official copy' if official else 'from the founder') }}</span></li>{% endfor %}</ul>
+<details><summary>Delete this deal</summary><p>This removes the deal, its files and its report for good.</p><form method="post" action="/deals/{{ deal.id }}/delete"><button class="danger">Delete deal</button></form></details></section>
+{% endif %}
+{% endblock %}
