@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let data = null, busy = false, token = '';
+let data = null, busy = false, token = '', talk = [];
 try { token = localStorage.getItem('vc-token') || ''; } catch (e) { /* private window: stay signed in for this visit only */ }
 
 function el(tag, props = {}, ...kids) {
@@ -41,12 +41,14 @@ async function load() {
     return;
   }
   const owner = !!data.owner;
-  $('who').replaceChildren(owner ? el('button', { on: ['click', () => { keep(''); location.reload(); }] }, 'Sign out') : el('button', { on: ['click', () => { show('chat'); $('pass').focus(); }] }, 'Enter passcode'));
-  $('ask').hidden = $('log').hidden = !owner; $('enter').hidden = owner; $('keytab').hidden = !owner; $('statusbox').hidden = !owner;
-  if (data.closed) { $('state').hidden = false; $('state').textContent = 'This page is private. Enter the passcode to see it.'; $('board').hidden = true; show('chat'); return; }
+  $('who').replaceChildren(owner ? el('button', { on: ['click', () => { keep(''); location.reload(); }] }, 'Sign out') : el('button', { on: ['click', () => { show('chat'); $('owner').open = true; $('pass').focus(); }] }, 'Owner sign-in'));
+  const guest = !owner && !data.closed && data.ask > 0;
+  $('ask').hidden = !owner && !guest; $('log').hidden = !!data.closed; $('owner').hidden = owner; $('terms').hidden = !guest;
+  $('text').maxLength = owner ? 2000 : 400; $('text').placeholder = owner ? 'Ask, or tell it what to change' : 'Ask about these startups'; $('keytab').hidden = !owner; $('statusbox').hidden = !owner;
+  if (data.closed) { $('state').hidden = false; $('state').textContent = 'This page is private. Enter the passcode to see it.'; $('board').hidden = true; $('owner').open = true; show('chat'); return; }
   $('state').hidden = true; $('board').hidden = false;
   draw();
-  if (owner) { keys(); history(); }
+  if (owner) { keys(); history(); } else if (!talk.length) welcome(guest);
 }
 
 function draw() {
@@ -112,6 +114,11 @@ function say(text, mine) {
   if (mine) p.textContent = text; else { for (const m of text.matchAll(/https?:\/\/[^\s)\]"']+/g)) { p.append(text.slice(at, m.index), link(m[0], site(m[0]))); at = m.index + m[0].length; } p.append(text.slice(at)); }
   log.append(p); bottom(); return p;
 }
+const chips = list => el('div', { className: 'try' }, ...list.map(t => el('button', { on: ['click', () => send(t)] }, t)));
+function welcome(open) {
+  log.replaceChildren(el('p', {}, open ? 'Ask about the startups, their history, the news or the openings on this page.' : 'Today\'s questions for visitors are used up. They start again tomorrow.'));
+  if (open) log.append(chips(['Which startups here work on fintech?', 'What has changed at Metafin over time?', 'Which one looks most promising, and why?'].filter(t => !/Metafin/.test(t) || data.startups.some(x => x['Company Name'] === 'Metafin'))));
+}
 async function history() {
   let h; try { h = await call({ do: 'history' }); } catch (e) { return; }
   if (h.error || busy) return;
@@ -120,17 +127,21 @@ async function history() {
   else if (!h.web) log.append(el('p', {}, 'Web search is off, so I can only use what is already in the list. ', el('button', { on: ['click', () => show('keys')] }, 'Add a search key')));
   h.old.forEach(m => say(m.text, m.me));
   if (h.old.length) log.append(el('p', {}, el('button', { on: ['click', async () => { try { await call({ do: 'clear' }); } catch (e) { /* it shows again next time */ } history(); }] }, 'Clear chat')));
-  else log.append(el('div', { className: 'try' }, ...['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'What changed at my startups this month?'].map(t => el('button', { on: ['click', () => send(t)] }, t))));
+  else log.append(chips(['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'What changed at my startups this month?']));
   bottom();
 }
 async function send(text) {
   text = text.trim(); if (!text || busy) return;
   busy = true; $('send').disabled = true; $('text').value = ''; log.querySelector('.try')?.remove(); say(text, true);
   const wait = say('Working on it'); wait.className = 'soft';
-  const poll = setInterval(async () => { try { const s = await call({ do: 'step' }, 15); if (s.step && busy) wait.textContent = s.step; } catch (e) { /* the answer is still coming */ } }, 4000);
+  const owner = !!data.owner, poll = !owner ? 0 : setInterval(async () => { try { const s = await call({ do: 'step' }, 15); if (s.step && busy) wait.textContent = s.step; } catch (e) { /* the answer is still coming */ } }, 4000);
   try {
-    const r = await call({ do: 'chat', text }, 340);
+    const r = await call(owner ? { do: 'chat', text } : { do: 'chat', text, past: talk.slice(-4) }, owner ? 340 : 110);
     wait.remove(); say(r.say || r.error || 'No answer came back. Try again.');
+    if (!owner) {
+      if (r.say) talk.push({ me: true, text }, { text: r.say });
+      if (r.left !== undefined) { data.ask = r.left; if (r.left < 1) { $('ask').hidden = $('terms').hidden = true; if (r.say) say('That was the last question for visitors today. They start again tomorrow.'); } else if (r.left < 6) $('terms').textContent = count(r.left, 'visitor question', 'visitor questions') + ' left today. Your question goes to an AI service, so leave out anything private.'; }
+    }
     if (r.changed && r.changed.length) {
       const box = el('div', { className: 'done' }, ...r.changed.map(c => el('p', {}, c)));
       if (r.undo) box.append(el('button', { on: ['click', async e => { e.target.disabled = true; try { const u = await call({ do: 'undo' }); e.target.textContent = u.say || u.error; await refresh(); } catch (err) { e.target.disabled = false; e.target.textContent = 'Undo didn\'t work. Try again'; } }] }, 'Undo'));

@@ -36,7 +36,9 @@
     <h2>Ask the agent</h2>
     <div id="log" aria-live="polite" hidden></div>
     <form id="ask" hidden><textarea id="text" rows="2" maxlength="2000" aria-label="Your message" placeholder="Ask, or tell it what to change"></textarea><button class="main" id="send">Send</button></form>
-    <form id="enter"><p id="gate">The chat can change this list, so it needs the passcode.</p><label>Passcode<input id="pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="main">Open the chat</button><p class="bad" id="wrong" role="alert"></p></form>
+    <p class="soft small" id="terms" hidden>Your question goes to an AI service, so leave out anything private.</p>
+    <details id="owner"><summary>Owner sign-in</summary>
+    <form id="enter"><p id="gate">With the passcode, the chat can also search the web and change this list.</p><label>Passcode<input id="pass" type="password" autocomplete="current-password" maxlength="200"></label><button class="main">Sign in</button><p class="bad" id="wrong" role="alert"></p></form></details>
   </aside>
 </div>
 <footer>Found in public news and search results. Open the source before you rely on a line. AI views are opinions. This is not investment advice.</footer>

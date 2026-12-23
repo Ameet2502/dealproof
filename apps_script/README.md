@@ -27,7 +27,7 @@ To have the agent look into companies you choose, put their names in the **My li
 2. In the script, choose **Deploy**, **New deployment**, **Web app**. Set **Execute as** to **Me** and **Who has access** to **Anyone**, then press **Deploy** and copy the web app address.
 3. Put that address in `page/config.js` and push. GitHub Pages serves the page at `/live/`.
 
-Anyone with the link sees startups from public news, the news and the openings. Notes, opinions, statuses, pasted lists, Tracxn data, the chat and the keys need the passcode. Set **Public page** to **NO** in the Settings tab to close the page to guests.
+Anyone with the link sees startups from public news, the news and the openings. Notes, opinions, statuses, pasted lists, Tracxn data, changes, web research and the keys need the passcode. Visitors can also ask the chat about what the page shows, without the passcode: it answers from the public list only, has no tools, changes nothing and doesn't search the web. **Visitor questions per day** in the Settings tab (20) keeps your free AI limit for the morning run. Set **Public page** to **NO** in the Settings tab to close the page to guests.
 
 **Tracxn exports through Google Drive:** save an export in your Drive with "tracxn" in its name, or in a folder with that name. Each morning the script reads new files (Excel, CSV or Google Sheets), puts the companies on **My list**, ranks them by your sectors and stage, and researches the best few. **Read Tracxn files from Drive now** does it at once. It asks Google for permission to read your Drive and never changes a file there. You run the export yourself, because Tracxn's terms don't allow robots on their site.
 
