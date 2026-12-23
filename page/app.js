@@ -92,12 +92,13 @@ function row(x) {
     e.target.disabled = true; wrong.textContent = '';
     try { const r = await call({ do: 'mark', company: x['Company Name'], status: to }); if (r.error) throw new Error(r.error); x.Status = to; draw(); } catch (err) { e.target.disabled = false; wrong.textContent = err.message; }
   }] }, { Shortlisted: 'Shortlist', Passed: 'Pass', Contacted: 'Mark contacted', New: 'Back to new' }[to]);
-  return el('details', {}, el('summary', {}, el('span', { className: 'name' }, x['Company Name'], status), el('span', { className: 'round' }, x['Latest Round Amount'] || ''), el('span', { className: 'what' }, x.Overview ? x.Overview[0].toUpperCase() + x.Overview.slice(1) : [x.Sector, x.Subsector].filter(Boolean).join(', ') || 'What it does isn\'t clear from the story')),
+  return el('details', {}, el('summary', {}, el('span', { className: 'name' }, x['Company Name'], status), el('span', { className: 'round' }, x['Latest Round Amount'] || ''), el('span', { className: 'what' }, x.Overview ? whole(x.Overview) : [x.Sector, x.Subsector].filter(Boolean).join(', ') || 'What it does isn\'t clear from the story')),
     el('dl', { className: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])), past(x),
     reportBar(x, wrong),
     data.owner ? el('div', { className: 'acts' }, ...['Shortlisted', 'Passed', 'Contacted', 'New'].filter(s => s !== (x.Status || 'New')).map(mark)) : '');
 }
 
+const whole = t => t[0].toUpperCase() + (t.length > 134 && !/[.!?)]$/.test(t) ? t.slice(1).replace(/[\s,;:(]+\S*$/, '') + '...' : t.slice(1)); // older rows were cut inside a word
 const hasReport = x => (data.reports || []).includes(x['Company Name']);
 function reportBar(x, wrong) {
   if (!hasReport(x) && !data.owner) return '';
@@ -137,7 +138,7 @@ function price(m, el) {
   if (!m.stake.length && !m.paths) return [];
   const out = [el('h2', {}, 'What the numbers imply'), el('p', { className: 'soft' }, 'Arithmetic on assumptions, not facts about the company.')];
   if (m.stake.length) out.push(el('p', {}, 'If the round of ' + m.round + ' bought this share, the company would be worth:'), el('table', { className: 'slim' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Share sold'), el('th', { scope: 'col' }, 'Worth after the round'))), el('tbody', {}, ...m.stake.map(x => el('tr', {}, el('td', {}, x.share + '%'), el('td', {}, x.worth))))),
-    el('p', {}, 'At the 20% case and a price of 5 to 10 times yearly revenue, it would need ' + m.need + ' of revenue to be worth that.' + (m.paths ? '' : ' Its real revenue isn\'t public, so there is no projection.')));
+    el('p', {}, 'At the 20% case and a price of 5 to 10 times yearly revenue, it would need ' + m.need + ' of revenue to be worth that.' + (m.times ? ' Its reported revenue is ' + m.paths.from + ', so the 20% case is a price of ' + m.times + ' times revenue.' : m.paths ? '' : ' No yearly revenue figure was found, so there is no projection.')));
   if (m.paths) out.push(el('p', {}, 'Revenue was ' + m.paths.from + ' in FY' + m.paths.year + '. If it grew every year by the rate shown:'), lines(m.paths), el('table', { className: 'slim' }, el('thead', {}, el('tr', {}, ...['Case', 'Growth a year', 'FY' + (m.paths.year + 5)].map(h => el('th', { scope: 'col' }, h)))), el('tbody', {}, ...m.paths.rows.map(r => el('tr', {}, el('td', {}, r.name), el('td', {}, Math.round((r.times - 1) * 100) + '%'), el('td', {}, r.end))))));
   return out;
 }

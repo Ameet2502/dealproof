@@ -974,7 +974,7 @@ const STATUSES = ['New', 'Shortlisted', 'Passed', 'Contacted'];
 const CHAT_RULES = 'You are the analyst inside a venture investor\'s Google Sheet in India. You find startups, research them and keep the Sheet in order. Work in steps. Each time, return JSON: {"say": "...", "do": [...]}. ' +
   'To use tools, put up to 3 in "do" and leave "say" empty. When you have what you need, leave "do" empty and answer in "say" in plain, short sentences, with the web address of each source in brackets.\n' +
   'Tools:\n{"tool":"search","query":"..."} searches the web\n{"tool":"read","url":"..."} reads a page that a search or the Sheet returned\n{"tool":"rows","tab":"Startups, Timeline, News, Openings or My list","words":"words to look for, or empty"} reads the Sheet. Timeline holds the dated history of each startup: rounds, accounts, people, trouble and deals\n' +
-  '{"tool":"research","company":"..."} looks up founders, accounts and a deck, and fills the empty cells of a startup already in the Sheet\n{"tool":"add","name":"...","about":"...","city":"...","founders":"...","stage":"...","amount":"...","lead":"...","url":"the page it came from"} adds a startup you found\n' +
+  '{"tool":"research","company":"..."} looks up founders, accounts and a deck, and fills the empty cells of a startup already in the Sheet\n{"tool":"add","name":"...","about":"...","city":"...","founders":"...","stage":"...","amount":"...","lead":"...","url":"the page it came from"} adds a startup you found, based in India unless the owner names it\n' +
   '{"tool":"report","company":"..."} writes a full report on a startup in the Sheet: market, competitors, risks, questions and the money. It takes about a minute, so use it only when the owner asks for a report or a deep look\n' +
   '{"tool":"update","company":"...","column":"...","value":"..."} changes one cell in Startups. Columns: ' + MAY_CHANGE.join(', ') + '. Status is one of ' + STATUSES.join(', ') + '\n' +
   '{"tool":"watch","companies":["..."]} puts names on My list, so they are researched every morning\n{"tool":"setting","name":"Sectors, Focus, Startups per email, Tracxn results per day or Send the email","value":"..."}\n{"tool":"email"} runs the daily search now and emails the result to the owner\n' +
@@ -1480,20 +1480,29 @@ function writeReport(book, s, row, notes, step, begin) {
   const show = function (list) { return list.map(function (p) { return '[' + p.n + '] ' + p.text; }).join('\n\n').slice(0, 14000); }, head = 'COMPANY: ' + x.name + (x.about ? '\nKNOWN AS: ' + x.about : '') + (x.sector ? '\nSECTOR: ' + [x.sector, x.subsector].join(' ') : '');
   const wait = begin + 30000; // leaves time to save
   const facts = aiPatiently('You write the fact part of an investment report on an Indian startup.' + PAGE_RULES +
-    ' Return JSON: {"field": "what market it is in, 3 to 6 words, for a web search", "about": [], "team": [], "money": [], "traction": []}. Each list holds up to 4 objects like {"text": "one fact, at most 30 words", "src": [1]}. "about" is the product and who pays for it, "team" the founders and their past, "money" the rounds, investors, valuation, revenue and loss with their years, "traction" customers, growth and partners.',
+    ' Return JSON: {"field": "what market it is in, 3 to 6 words, for a web search", "lookup": ["names of up to 5 companies in India that you think sell the same thing to the same customers, to be checked on the web"], "about": [], "team": [], "money": [], "traction": []}. Each list holds up to 4 objects like {"text": "one fact, at most 30 words", "src": [1]}. "about" is the product and who pays for it, "team" the founders and their past, "money" the rounds, investors, valuation, revenue and loss with their years, "traction" customers, growth and partners.',
     head + '\n\nPAGES\n' + show(mine), s, notes, null, wait);
   if (!facts) return { error: 'The free AI is busy (' + (WHY || 'no answer') + '). Try again in a few minutes.' };
-  const dropped = { n: 0 }, check = function (list, most) { return (Array.isArray(list) ? list : []).map(function (o) { return checkLine(o, sources, dropped); }).filter(Boolean).slice(0, most || 4); };
+  const dropped = { n: 0 }, check = function (list, most) {
+    const kept = [];
+    (Array.isArray(list) ? list : []).map(function (o) { return checkLine(o, sources, dropped); }).filter(Boolean).forEach(function (o) {
+      const twin = kept.filter(function (k) { return alike(k.text, o.text); })[0]; // the same fact from another page
+      if (!twin) kept.push(o); else o.src.forEach(function (n) { if (twin.src.indexOf(n) < 0 && twin.src.length < 3) twin.src.push(n); });
+    });
+    return kept.slice(0, most || 4);
+  };
   const out = { name: x.name, day: iso(Date.now()), about: check(facts.about), team: check(facts.team), money: check(facts.money), traction: check(facts.traction), market: [], rivals: [], rules: [], risks: [], asks: [], good: [], view: '', why: '' };
 
   const topic = plain(typeof facts.field === 'string' ? facts.field : '', 60) || field || x.name;
   step('Looking at the market and the competitors');
   const numbersLine = function (l) { return /\d/.test(l) && /\b(?:market|crore|billion|million|per cent|percent|users|customers|growth|CAGR|size)\b|%|₹|\$/i.test(l); };
   take(search(topic + ' market size India growth report', 0, notes, { full: true, many: 8 }), world, numbersLine, 4);
-  take(search(topic + ' startups India competitors funding', 0, notes, { full: true, many: 8 }), world, function (l) { return /\b(?:raised|startup|compet\w+|rival|founded|platform|offers|provides)\b/i.test(l); }, 8);
-  take(search(topic + ' India regulation RBI SEBI IRDAI rules 2026', 0, notes, { full: true, many: 6 }), world, function (l) { return /\b(?:RBI|SEBI|IRDAI|DPDP|MeitY|licen[cs]e|regulat\w+|guidelines?|Act|rules?|compliance)\b/.test(l); }, 11);
+  const lookup = (Array.isArray(facts.lookup) ? facts.lookup : []).map(function (n) { return plain(typeof n === 'string' ? n : '', 40); }).filter(function (n) { return n.length > 2 && keyOf(n) !== keyOf(x.name); }).slice(0, 5);
+  if (lookup.length) take(search(lookup.join(' ') + ' ' + topic + ' India', 0, notes, { full: true, many: 8 }), world, function (l) { return lookup.some(function (n) { return named(l, n); }); }, 8);
+  take(search('companies like ' + x.name + ' ' + topic + ' India', 0, notes, { full: true, many: 8 }), world, function (l) { return /\b(?:raised|startup|compet\w+|rival|founded|platform|offers|provides)\b/i.test(l); }, 11);
+  take(search(topic + ' India regulation RBI SEBI IRDAI rules 2026', 0, notes, { full: true, many: 6 }), world, function (l) { return /\b(?:RBI|SEBI|IRDAI|DPDP|MeitY|licen[cs]e|regulat\w+|guidelines?|Act|rules?|compliance)\b/.test(l); }, 14);
   const wide = !world.length ? null : aiPatiently('You write the market part of an investment report on an Indian startup.' + PAGE_RULES +
-    ' Return JSON: {"market": [], "rivals": [], "rules": []}. "market" holds up to 4 objects {"text": "size, growth or demand in India, with the year", "src": [1]}. "rivals" holds up to 5 real competitors named on the pages, {"name": "...", "text": "what it does or raised, at most 25 words", "src": [1]}, never the company itself, an investor or a regulator. "rules" holds up to 3 objects {"text": "a rule that affects this business", "src": [1]}.',
+    ' Return JSON: {"market": [], "rivals": [], "rules": []}. "market" holds up to 4 objects {"text": "size, growth or demand in India, with the year", "src": [1]}. "rivals" holds up to 5 competitors named on the pages: companies that sell the same kind of product to the same kind of customer in India, {"name": "...", "text": "what it sells, at most 25 words", "src": [1]}. A supplier, a customer, an investor, a regulator, or a company that only appears in an unrelated headline is not a competitor. Leave the list empty rather than add a weak one. "rules" holds up to 3 objects {"text": "a rule that affects this business", "src": [1]}.',
     head + '\nMARKET: ' + topic + '\n\nPAGES\n' + show(world), s, notes, null, wait);
   if (wide) {
     out.market = check(wide.market); out.rules = check(wide.rules, 3);
@@ -1502,16 +1511,19 @@ function writeReport(book, s, row, notes, step, begin) {
       return line && who.length > 1 && keyOf(who) !== keyOf(x.name) && line.src.some(function (n) { return squash(sources[n - 1].text).indexOf(squash(who)) >= 0; }) ? Object.assign({ name: who }, line) : null;
     }).filter(Boolean).slice(0, 5);
   }
+  const paid = out.money.concat(out.traction).map(function (o) { return { said: figures(o.text), url: sources[o.src[0] - 1].url }; }).filter(function (o) { return /^(?:Revenue|Turnover) .+ in FY20\d\d$/.test(o.said); }).sort(function (a, b) { return b.said.slice(-4) - a.said.slice(-4); })[0];
+  if (paid) x.accounts = paid.said; // a reported yearly figure, newest first
   out.sums = sums(x, out);
 
   step('Weighing the risks');
   const known = reportText(out), judge = aiPatiently('You are a careful venture capital analyst in India, writing the opinion part of a report. Use only the FACTS. Use no number that isn\'t in them. Missing facts are a reason to ask, not to reject. Money raised is not revenue. ' +
-    'Return JSON: {"view": "Meet, Watch or Skip", "why": "the reason, 2 or 3 short sentences", "good": ["up to 3 reasons to be interested"], "risks": [{"kind": "Market, Execution, Money, Rules or Exit", "level": "High, Medium or Low", "text": "at most 30 words"}], "asks": ["5 sharp questions for the founder"]}. Give 4 or 5 risks, the most serious first.', 'FACTS\n' + known, s, notes, null, wait);
+    'Return JSON: {"rivals": ["names from Competitors that really sell the same kind of thing to the same customers"], "view": "Meet, Watch or Skip", "why": "the reason, 2 or 3 short sentences", "good": ["up to 3 reasons to be interested"], "risks": [{"kind": "Market, Execution, Money, Rules or Exit", "level": "High, Medium or Low", "text": "at most 30 words"}], "asks": ["5 sharp questions for the founder"]}. Give 4 or 5 risks, the most serious first.', 'FACTS\n' + known, s, notes, null, wait);
   if (judge) {
     const nums = numbers(known), honest = function (t, n) { t = plain(typeof t === 'string' ? t : '', n || 300); const ok = numbers(t).every(function (v) { return Number(v) <= 12 || nums.indexOf(v) >= 0; }); if (t && !ok) dropped.n++; return ok ? t : ''; };
     const texts = function (list, most) { return (Array.isArray(list) ? list : []).map(function (t) { return honest(t); }).filter(Boolean).slice(0, most); };
     out.view = ['Meet', 'Watch', 'Skip'].filter(function (v) { return same(v, judge.view); })[0] || '';
     out.why = honest(judge.why, 500); out.good = texts(judge.good, 3); out.asks = texts(judge.asks, 6);
+    if (Array.isArray(judge.rivals)) out.rivals = out.rivals.filter(function (o) { return judge.rivals.some(function (n) { return typeof n === 'string' && keyOf(n) === keyOf(o.name); }); });
     out.risks = (Array.isArray(judge.risks) ? judge.risks : []).map(function (o) { const t = honest(o && o.text), level = ['High', 'Medium', 'Low'].filter(function (l) { return same(l, o && o.level); })[0] || 'Medium', kind = ['Market', 'Execution', 'Money', 'Rules', 'Exit'].filter(function (k) { return same(k, o && o.kind); })[0] || 'Other'; return t ? { kind: kind, level: level, text: t } : null; }).filter(Boolean).slice(0, 5);
   }
   // number the pages that were really used, in the order they appear
@@ -1526,6 +1538,7 @@ function writeReport(book, s, row, notes, step, begin) {
   if (!tab) return { error: 'Run Set up or repair from the VC Daily menu first.' };
   const at = column(book, 'Reports', 'Company Name').findIndex(function (n) { return keyOf(n) === keyOf(x.name); });
   if (at >= 0) tab.deleteRows(at + 2, 1);
+  if (paid && !own && /^(?:|Not public)$/.test(readCell(book, row, 'Annual Revenue or Profit'))) { const w = { undo: [], changed: [] }; setCell(book, row, 'Annual Revenue or Profit', paid.said, w); setCell(book, row, 'Accounts Source', paid.url, w); }
   add(book, 'Reports', [[out.day, out.name, out.view, plain(out.why, 500), JSON.stringify(out).slice(0, 49000)]]);
   fresh(); note('Full report on ' + out.name + ' written from ' + out.sources.length + ' pages.' + (dropped.n ? ' ' + dropped.n + ' unproven line(s) left out.' : ''));
   return { report: out };
@@ -1540,6 +1553,12 @@ function checkLine(o, sources, dropped) {
   return { text: text, src: src };
 }
 
+/** True when two lines say the same thing: the same numbers and most of the same words. */
+function alike(a, b) {
+  const words = function (t) { return squash(t).split(' ').filter(function (w, i, l) { return w.length > 1 && l.indexOf(w) === i; }); }, p = words(a), q = words(b), both = p.filter(function (w) { return q.indexOf(w) >= 0; }).length;
+  return numbers(a).slice().sort().join() === numbers(b).slice().sort().join() && both >= 0.6 * Math.min(p.length, q.length);
+}
+
 /** What the reported numbers imply. Nothing here is a forecast: each line says what it assumes. */
 function sums(x, out) {
   const round = size(x.amount), out2 = { stake: [], need: '', paths: null };
@@ -1550,6 +1569,7 @@ function sums(x, out) {
     out2.round = x.amount;
   }
   const said = String(x.accounts).match(/^(?:Revenue|Turnover) (\S+(?: (?:crore|lakh|million|billion))?) in FY(20\d\d)$/), start = said && size(said[1]);
+  if (start && round && start.in === round.in && start.n > 0) out2.times = Math.round(round.n * 5 / start.n * 10) / 10; // price against the revenue it really has
   if (start) out2.paths = { from: said[1], year: Number(said[2]), sign: start.in, rows: [['Slow', 1.2], ['Middle', 1.6], ['Fast', 2.2]].map(function (c) { return { name: c[0], times: c[1], values: [0, 1, 2, 3, 4, 5].map(function (i) { return Math.round(start.n * Math.pow(c[1], i)); }), end: cashText(start.in, start.n * Math.pow(c[1], 5)) }; }) };
   return out2;
 }
@@ -1557,7 +1577,7 @@ function sums(x, out) {
 function reportText(o) {
   const part = function (title, list, f) { return list.length ? title + ':\n' + list.map(function (x) { return '* ' + f(x); }).join('\n') + '\n' : ''; }, t = function (x) { return x.text; }, m = o.sums || { stake: [] };
   return o.name + '\n' + part('What it does', o.about, t) + part('Team', o.team, t) + part('Money', o.money, t) + part('Traction', o.traction, t) + part('Market', o.market, t) + part('Competitors', o.rivals, function (x) { return x.name + ': ' + x.text; }) + part('Rules', o.rules, t) +
-    (m.stake.length ? 'Arithmetic, not a fact: if the round of ' + m.round + ' bought 20%, the company would be worth ' + m.stake[1].worth + '.\n' : '') + (o.view ? 'View: ' + o.view + '. ' + o.why + '\n' : '') + part('Risks', o.risks, function (x) { return x.kind + ' (' + x.level + '): ' + x.text; }) + part('Ask', o.asks, String);
+    (m.stake.length ? 'Arithmetic, not a fact: if the round of ' + m.round + ' bought 20%, the company would be worth ' + m.stake[1].worth + (m.times ? ', which is ' + m.times + ' times its yearly revenue of ' + m.paths.from : '') + '.\n' : '') + (o.view ? 'View: ' + o.view + '. ' + o.why + '\n' : '') + part('Risks', o.risks, function (x) { return x.kind + ' (' + x.level + '): ' + x.text; }) + part('Ask', o.asks, String);
 }
 
 function openTo(book, owner) { const ok = {}; knownStartups(book).forEach(function (c) { if (owner || !c.own) ok[c.key] = 1; }); return ok; }
@@ -1678,7 +1698,9 @@ function clean(x) {
   return String(x || '').replace(/<[^>]+>/g, ' ').replace(/&#(\d+);/g, function (_, n) { return n < 1114112 ? String.fromCodePoint(n) : ''; }).replace(/&#x([0-9a-f]{1,5});/gi, function (_, n) { return String.fromCodePoint(parseInt(n, 16)); })
     .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&(?:apos|rsquo|lsquo);/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 }
-function plain(x, n) { return String(x === undefined || x === null ? '' : x).replace(/[\u2014\u2015]/g, ', ').replace(/\s+/g, ' ').trim().slice(0, n); }
+function plain(x, n) { const t = String(x === undefined || x === null ? '' : x).replace(/[\u2014\u2015]/g, ', ').replace(/\s+/g, ' ').trim(); return cut(t, n); }
+/** Shortens a long line at the end of a word. */
+function cut(t, n) { if (!(t.length > n)) return t; const at = t.lastIndexOf(' ', n); return n >= 60 && at > n * 0.7 ? t.slice(0, at).replace(/[\s,;:(]+$/, '') : t.slice(0, n); }
 function sentences(x) { return String(x || '').split(/(?<=[.!?])(?<!(?<!Series)\s[A-Z]\.)\s+(?=[A-Z"'₹$])|\n+/).map(function (s) { return s.trim(); }).filter(Boolean); }
 function whole(t, n) { // a long text ends at a full sentence, or at least at a full word
   if (t.length <= n) return t;
