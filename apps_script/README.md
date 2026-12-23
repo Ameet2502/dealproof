@@ -11,8 +11,10 @@ It runs on Google's computers with your laptop off, sends from your own Gmail, a
 
 Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed in the **Startups** tab. To score them in the full app, download that tab as CSV and use **Import a list**.
 
+**Chat with it:** choose **VC Daily**, then **Ask the agent**. It needs a Groq or Gemini key, and a search key to look things up. Ask for startups, research or a view, or tell it to change the Sheet: add and update startups, shortlist, put names on My list, change your sectors, or run the daily search now. It names its sources, lists every change and has an **Undo** button. It can't delete rows, change where the email goes, or write to anyone. For the same chat on your phone, open the script, choose **Deploy**, **New deployment**, **Web app**, and set access to **Only myself**.
+
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
 
 If you have a Tracxn account whose rules allow this use, choose **VC Daily**, then **Connect Tracxn**, and sign in on Tracxn's own site. It uses Tracxn's official connector and works only if your plan includes it. It never scrapes their pages.
 
-The script can open only this one Sheet and has no access to your inbox. News stories go to the AI service you choose. Nothing private is sent.
+The script can open only this one Sheet and has no access to your inbox. News stories, your chat messages and the rows the chat reads go to the AI service you choose. Details you pasted or took from Tracxn are left out.
