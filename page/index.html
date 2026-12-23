@@ -23,7 +23,22 @@
       <p class="soft" id="sub"></p>
       <nav class="tabs" aria-label="Sections"><button data-go="startups">Startups</button><button data-go="news">News</button><button data-go="openings">Openings</button><button data-go="chat" class="phone">Chat</button><button data-go="keys" id="keytab" hidden>Keys</button></nav>
       <section data-page="startups" aria-label="Startups">
-        <form class="tools" id="tools"><label>Search<input id="q" type="search" placeholder="Name, founder, investor or city"></label><label>Sector<select id="sector"></select></label><label id="statusbox" hidden>Status<select id="status"><option value="">All</option><option>New</option><option>Shortlisted</option><option>Passed</option><option>Contacted</option></select></label></form>
+        <form class="tools" id="tools" aria-label="Filters">
+          <div class="find"><label>Search<input id="q" type="search" placeholder="Name, founder, investor or city"></label><label>Order<select id="sort"><option value="">Newest first</option><option value="big">Biggest round</option><option value="az">Name, A to Z</option></select></label></div>
+          <fieldset class="pick"><legend>Sectors, choose one or more</legend><div id="sectors"></div></fieldset>
+          <button type="button" id="moretoggle" aria-expanded="false" aria-controls="more">More filters</button>
+          <div id="more" hidden>
+            <label>Type of business<select id="type"></select></label>
+            <label>Stage<select id="stage"></select></label>
+            <label>Round size<select id="size"></select></label>
+            <label>City<select id="city"></select></label>
+            <label>Found<select id="found"></select></label>
+            <label id="statusbox" hidden>Status<select id="status"></select></label>
+            <label class="tick"><input type="checkbox" id="rev">Revenue or profit is known</label>
+            <label class="tick"><input type="checkbox" id="rep">Has a full report</label>
+          </div>
+          <div class="result"><span id="shown" role="status"></span><button type="button" id="clear" hidden>Clear filters</button><button type="button" id="copy" hidden>Copy link to this view</button><button type="button" id="askshown" hidden>Compare these in the chat</button></div>
+        </form>
         <div id="list"></div>
         <section class="bars" id="bars" aria-label="Startups by sector"></section>
       </section>

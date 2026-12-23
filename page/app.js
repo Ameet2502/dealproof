@@ -44,11 +44,11 @@ async function load() {
   $('who').replaceChildren(owner ? el('button', { on: ['click', () => { keep(''); location.reload(); }] }, 'Sign out') : el('button', { on: ['click', () => { show('chat'); $('owner').open = true; $('pass').focus(); }] }, 'Owner sign-in'));
   const guest = !owner && !data.closed && data.ask > 0;
   $('ask').hidden = !owner && !guest; $('log').hidden = !!data.closed; $('owner').hidden = owner; $('terms').hidden = !guest;
-  $('text').maxLength = owner ? 2000 : 400; $('text').placeholder = owner ? 'Ask, or tell it what to change' : 'Ask about these startups'; $('keytab').hidden = !owner; $('statusbox').hidden = !owner;
+  $('text').maxLength = owner ? 2000 : 400; $('text').placeholder = owner ? 'Ask, or tell it what to change' : 'Ask about these startups'; $('keytab').hidden = !owner;
   if (data.closed) { $('state').hidden = false; $('state').textContent = 'This page is private. Enter the passcode to see it.'; $('board').hidden = true; $('owner').open = true; show('chat'); return; }
   $('state').hidden = true; $('board').hidden = false;
   draw();
-  if (owner) { keys(); history(); } else if (!talk.length) welcome(guest);
+  if (owner) { keys(); earlier(); } else if (!talk.length) welcome(guest);
 }
 
 function draw() {
@@ -56,8 +56,8 @@ function draw() {
   $('head').textContent = all.length ? count(today, 'new startup', 'new startups') + ' on ' + day(newest) : 'No startups yet';
   $('sub').textContent = (data.sectors.length ? 'Watching ' + data.sectors.join(', ') + '. ' : '') + (all.length ? count(all.length, 'startup', 'startups') + ' in the list.' : 'The first ones arrive after the next morning run.');
   const tally = {}; all.forEach(x => { const s = x.Sector || 'Not sorted yet'; tally[s] = (tally[s] || 0) + 1; });
-  const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]), was = $('sector').value;
-  $('sector').replaceChildren(el('option', { value: '' }, 'All sectors'), ...sorted.map(([s]) => el('option', { value: s }, s))); $('sector').value = tally[was] ? was : '';
+  const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  choices(sorted);
   $('bars').replaceChildren(...(sorted.length > 1 ? [el('h2', {}, 'Startups by sector'), el('ul', {}, ...sorted.map(([s, n]) => el('li', {}, el('div', {}, s), bar(n / sorted[0][1]), el('span', {}, String(n)))))] : []));
   list();
   const news = {}; data.news.forEach(n => (news[n.Type || 'News'] = news[n.Type || 'News'] || []).push(n));
@@ -70,12 +70,70 @@ function bar(part) {
 }
 const items = rows => el('ul', { className: 'items' }, ...rows.map(([u, t, more]) => el('li', {}, link(u, t || site(u)), el('small', {}, more.filter(Boolean).join(', ')))));
 
+// ---- filters: each person picks what to see. The choice stays in their browser, and in the link they copy.
+const RATE = 92; // rupees in a dollar, only to put rounds into size groups
+const PICKS = ['type', 'stage', 'size', 'city', 'found', 'status'], TICKS = ['rev', 'rep'];
+const start = () => ({ q: '', sector: [], sort: '', type: '', stage: '', size: '', city: '', found: '', status: '', rev: '', rep: '' });
+let pick = start(), shown = [];
+const sectorOf = x => x.Sector || 'Not sorted yet';
+function crore(t) { // "$26M", "$1.9 million" or "₹150 crore", in crore rupees
+  const m = String(t || '').replace(/,/g, '').match(/([₹$])\s*([\d.]+)\s*(crore|cr|lakh|million|mn|m|billion|bn|b)?\b/i); if (!m) return null;
+  const n = Number(m[2]) * ({ cr: 1e7, la: 1e5, mi: 1e6, mn: 1e6, m: 1e6, bi: 1e9, bn: 1e9, b: 1e9 }[(m[3] || '').toLowerCase().slice(0, 2)] || 1);
+  return n * (m[1] === '$' ? RATE : 1) / 1e7;
+}
+const stageOf = x => { const s = String(x['Company Stage'] || ''), n = (s.match(/series\s+([a-z])/i) || [])[1]; return n ? (/a/i.test(n) ? 'Series A' : 'Series B or later') : /seed|angel/i.test(s) ? 'Seed or earlier' : s ? 'Other' : 'Not stated'; };
+const sizeOf = x => { const n = crore(x['Latest Round Amount']); return n === null ? 'Not public' : n < 25 ? 'Under ₹25 crore' : n <= 100 ? '₹25 to 100 crore' : 'Over ₹100 crore'; };
+const known = x => !!x['Annual Revenue or Profit'] && !/^not public$/i.test(x['Annual Revenue or Profit']);
+const age = x => (Date.now() - new Date(x.Date + 'T00:00:00')) / 864e5;
+const TESTS = {
+  q: (x, v) => v.toLowerCase().split(/\s+/).every(w => Object.values(x).join(' ').toLowerCase().includes(w)), sector: (x, v) => v.includes(sectorOf(x)), type: (x, v) => x.Subsector === v, stage: (x, v) => stageOf(x) === v, size: (x, v) => sizeOf(x) === v,
+  city: (x, v) => x.City === v, found: (x, v) => age(x) < Number(v), status: (x, v) => v === 'Not passed' ? x.Status !== 'Passed' : (x.Status || 'New') === v, rev: known, rep: x => hasReport(x),
+};
+const active = () => Object.keys(TESTS).filter(k => pick[k].length && (k !== 'status' || data.owner));
+const fits = (x, skip) => active().every(k => k === skip || TESTS[k](x, pick[k]));
+
+function readPick() { // a link wins over what this browser remembers
+  const from = new URLSearchParams(location.search), keys = Object.keys(pick); let old = {};
+  try { old = JSON.parse(localStorage.getItem('vc-view') || '{}') || {}; } catch (e) { /* nothing remembered */ }
+  const linked = keys.some(k => from.has(k)), got = k => linked ? from.get(k) || '' : old[k];
+  keys.forEach(k => { const v = got(k); if (k === 'sector') pick[k] = (Array.isArray(v) ? v : String(v || '').split('|')).filter(t => typeof t === 'string' && t).slice(0, 12); else if (typeof v === 'string') pick[k] = v.slice(0, 80); });
+}
+function address() { const u = new URLSearchParams(); Object.keys(pick).forEach(k => { if (pick[k].length && k !== 'status') u.set(k, k === 'sector' ? pick[k].join('|') : pick[k]); }); return location.pathname + (String(u) ? '?' + u : ''); }
+function savePick() {
+  try { const keep = { ...pick, q: '' }; localStorage.setItem('vc-view', JSON.stringify(keep)); } catch (e) { /* this visit only */ }
+  try { window.history.replaceState(null, '', address()); } catch (e) { /* the filters still work */ }
+}
+function choices(sorted) { // offers only what is really in the list, with how many
+  pick.sector = pick.sector.filter(s => sorted.some(([t]) => t === s));
+  $('sectors').replaceChildren(...sorted.map(([s]) => { const n = data.startups.filter(x => sectorOf(x) === s && fits(x, 'sector')).length; const on = pick.sector.includes(s); return el('button', { type: 'button', 'aria-pressed': String(on), on: ['click', () => { pick.sector = pick.sector.includes(s) ? pick.sector.filter(t => t !== s) : [...pick.sector, s]; pick.type = ''; change(s); }] }, s + ' ', el('span', {}, String(n))); }));
+  const fill = (id, any, order, of) => {
+    const n = Object.create(null); data.startups.forEach(x => { if (id === 'type' && pick.sector.length && !pick.sector.includes(sectorOf(x))) return; const v = of(x); if (v) n[v] = (n[v] || 0) + (fits(x, id) ? 1 : 0); });
+    const keys = (order || Object.keys(n).sort()).filter(k => k in n); if (pick[id] && !(pick[id] in n)) pick[id] = '';
+    $(id).replaceChildren(el('option', { value: '' }, any), ...keys.map(k => el('option', { value: k }, k + ' (' + n[k] + ')'))); $(id).value = pick[id]; $(id).closest('label').hidden = !keys.length;
+  };
+  fill('type', 'All types', null, x => x.Subsector); fill('city', 'All cities', null, x => x.City);
+  fill('stage', 'All stages', ['Seed or earlier', 'Series A', 'Series B or later', 'Other', 'Not stated'], stageOf);
+  fill('size', 'Any size', ['Under ₹25 crore', '₹25 to 100 crore', 'Over ₹100 crore', 'Not public'], sizeOf);
+  const plain = (id, rows) => { $(id).replaceChildren(...rows.map(([v, t]) => el('option', { value: v }, t))); if (!rows.some(r => r[0] === pick[id])) pick[id] = ''; $(id).value = pick[id]; };
+  plain('found', [['', 'Any day'], ['7', 'Last 7 days'], ['30', 'Last 30 days']]);
+  plain('status', [['', 'All'], ['Not passed', 'All except passed'], ...['New', 'Shortlisted', 'Passed', 'Contacted'].map(s => [s, s])]);
+  $('statusbox').hidden = !data.owner; $('sort').value = pick.sort; if (!$('sort').value) $('sort').value = pick.sort = '';
+  if ($('q').value.trim() !== pick.q) $('q').value = pick.q;
+  TICKS.forEach(k => { $(k).checked = !!pick[k]; });
+}
+function change(focus) { savePick(); draw(); if (focus) { const b = [...$('sectors').children].find(e => e.firstChild.textContent.trim() === focus); if (b) b.focus(); } }
+function openMore(on) { $('more').hidden = !on; $('moretoggle').setAttribute('aria-expanded', String(on)); }
+
 function list() {
-  const q = $('q').value.trim().toLowerCase(), sec = $('sector').value, st = data.owner ? $('status').value : '';
-  const hits = data.startups.filter(x => (!sec || (x.Sector || 'Not sorted yet') === sec) && (!st || (x.Status || 'New') === st) && (!q || Object.values(x).join(' ').toLowerCase().includes(q)));
+  const hits = shown = data.startups.filter(x => fits(x)), all = data.startups.length, used = active(), hidden = used.filter(k => PICKS.includes(k) || TICKS.includes(k)).length;
+  if (pick.sort === 'big') hits.sort((a, b) => (crore(b['Latest Round Amount']) || 0) - (crore(a['Latest Round Amount']) || 0)); else if (pick.sort === 'az') hits.sort((a, b) => a['Company Name'].localeCompare(b['Company Name']));
   const out = []; let last = null;
-  hits.forEach(x => { if (x.Date !== last) { last = x.Date; out.push(el('h2', { className: 'day' }, day(last))); } out.push(row(x)); });
-  $('list').replaceChildren(...(out.length ? out : [el('p', { className: 'soft' }, data.startups.length ? 'Nothing matches. Try fewer words or another sector.' : 'Nothing here yet.')]));
+  hits.forEach(x => { if (!pick.sort && x.Date !== last) { last = x.Date; out.push(el('h2', { className: 'day' }, day(last))); } out.push(row(x)); });
+  $('list').replaceChildren(...(out.length ? out : [el('p', { className: 'soft' }, all ? 'No startup fits all of these filters. Take one off, or clear them.' : 'Nothing here yet.')]));
+  $('shown').textContent = !all ? '' : used.length ? 'Showing ' + hits.length + ' of ' + all : 'Showing all ' + all;
+  $('moretoggle').textContent = 'More filters' + (hidden ? ' (' + hidden + ' on)' : '');
+  $('clear').hidden = !used.length; $('copy').hidden = !used.length && !pick.sort; $('copy').textContent = 'Copy link to this view';
+  $('askshown').hidden = $('ask').hidden || !used.length || hits.length < 2 || hits.length > 8;
 }
 const when = d => { const p = String(d).split('-').map(Number), t = new Date(p[0], (p[1] || 1) - 1, p[2] || 1); return !p[0] || isNaN(t) ? String(d || '') : t.toLocaleDateString('en-IN', p[2] ? { day: 'numeric', month: 'short', year: 'numeric' } : { month: 'short', year: 'numeric' }); };
 function past(x) { // its dated history, newest first
@@ -175,14 +233,14 @@ function welcome(open) {
   log.replaceChildren(el('p', {}, open ? 'Ask about the startups, their history, the news or the openings on this page.' : 'Today\'s questions for visitors are used up. They start again tomorrow.'));
   if (open) log.append(chips(['Which startups here work on fintech?', 'What has changed at Metafin over time?', 'Which one looks most promising, and why?'].filter(t => !/Metafin/.test(t) || data.startups.some(x => x['Company Name'] === 'Metafin'))));
 }
-async function history() {
+async function earlier() {
   let h; try { h = await call({ do: 'history' }); } catch (e) { return; }
   if (h.error || busy) return;
   log.replaceChildren();
   if (!h.ready) log.append(el('p', {}, 'Add an AI key first. ', el('button', { on: ['click', () => show('keys')] }, 'Open Keys')));
   else if (!h.web) log.append(el('p', {}, 'Web search is off, so I can only use what is already in the list. ', el('button', { on: ['click', () => show('keys')] }, 'Add a search key')));
   h.old.forEach(m => say(m.text, m.me));
-  if (h.old.length) log.append(el('p', {}, el('button', { on: ['click', async () => { try { await call({ do: 'clear' }); } catch (e) { /* it shows again next time */ } history(); }] }, 'Clear chat')));
+  if (h.old.length) log.append(el('p', {}, el('button', { on: ['click', async () => { try { await call({ do: 'clear' }); } catch (e) { /* it shows again next time */ } earlier(); }] }, 'Clear chat')));
   else log.append(chips(['Find 5 seed lending startups in Bengaluru and add them', 'Which new startup should I meet first, and why?', 'Write a full report on ' + ((data.startups[0] || {})['Company Name'] || 'the newest startup')]));
   bottom();
 }
@@ -216,7 +274,14 @@ function show(view) {
 }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
 $('tools').addEventListener('submit', e => e.preventDefault());
-['q', 'sector', 'status'].forEach(id => $(id).addEventListener('input', () => data && data.startups && list()));
+const ready = () => data && data.startups;
+$('q').addEventListener('input', () => { if (ready()) { pick.q = $('q').value.trim(); savePick(); list(); } });
+[...PICKS, 'sort'].forEach(id => $(id).addEventListener('change', () => { if (ready()) { pick[id] = $(id).value; change(); } }));
+TICKS.forEach(id => $(id).addEventListener('change', () => { if (ready()) { pick[id] = $(id).checked ? 'yes' : ''; change(); } }));
+$('moretoggle').addEventListener('click', () => openMore($('more').hidden));
+$('clear').addEventListener('click', () => { const sort = pick.sort; pick = start(); pick.sort = sort; change(); $('q').focus(); });
+$('copy').addEventListener('click', async () => { const u = location.origin + address(); try { await navigator.clipboard.writeText(u); $('copy').textContent = 'Link copied'; } catch (e) { window.prompt('Copy this link', u); } });
+$('askshown').addEventListener('click', () => { const text = 'Compare these startups and say which looks strongest, and why: ' + shown.map(x => x['Company Name']).join(', '); show('chat'); $('text').value = text.slice(0, $('text').maxLength); $('text').focus(); });
 $('ask').addEventListener('submit', e => { e.preventDefault(); send($('text').value); });
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('text').value); } });
 $('enter').addEventListener('submit', async e => {
@@ -224,5 +289,6 @@ $('enter').addEventListener('submit', async e => {
   try { const r = await call({ do: 'signin', passcode: $('pass').value }); if (r.error) throw new Error(r.error); keep(r.token); $('pass').value = ''; await load(); } catch (err) { $('wrong').textContent = err.message; }
   if (go) go.disabled = false;
 });
+readPick(); openMore(PICKS.concat(TICKS).some(k => pick[k]));
 show('startups');
 load();
