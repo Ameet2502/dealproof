@@ -17,7 +17,7 @@ from .config import env
 from .llm import LLMError, rows
 
 log = logging.getLogger("dealproof")
-FEEDS = [f.strip() for f in env("SCOUT_FEEDS", "https://yourstory.com/feed,https://inc42.com/feed/,https://entrackr.com/feed").split(",") if f.strip()]
+FEEDS = [f.strip() for f in env("SCOUT_FEEDS", "https://yourstory.com/feed,https://inc42.com/feed/,https://entrackr.com/rss").split(",") if f.strip()]
 HN = "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&hitsPerPage=100"
 MAX_BYTES = 3_000_000
 NOISE = re.compile(r"\b(?:hiring|webinar|sponsored|stock market|sensex|nifty|quarterly results)\b", re.I)

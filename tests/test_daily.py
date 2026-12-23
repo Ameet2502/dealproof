@@ -215,3 +215,28 @@ def test_uses_the_full_article_in_a_feed():
     s = digest.startup_from(scout.read_feed(rss, "a.example")[0])
     assert (s["name"], s["amount"], s["founders"]) == ("Metademo", "\u20b9150 crore", "Asha Rao, Vikram Sen and Meera Das")
     assert s["accounts"]["text"] == "Revenue \u20b942 crore in FY2026"
+
+
+@pytest.mark.parametrize("title, body, want", [
+    ("L Catterton leads Rs 330 Cr Series C round in supply chain startup Prozo", "", ("Prozo", "L Catterton", "Logistics")),
+    ("upGrad invests Rs 38 Cr in AI healthcare startup Lymph Labs", "", ("Lymph Labs", "upGrad", "Health software")),
+    ("Blume Ventures leads $4 million seed round of Demoly", "", ("Demoly", "Blume Ventures", "")),
+    ("Healthcare startup Zoomedo raises pre-seed round led by Utkarsh Classes founders", "The education group backed it. Education is its main business.", ("Zoomedo", "Utkarsh Classes", "Health software")),
+    ("Solar-financing platform Metafin raises Rs 150 Cr led by Lightrock", "Metafin provides financing solutions for rooftop solar panels and electric vehicles. It may add insurance.", ("Metafin", "Lightrock", "Lending")),
+    ("Deeptech\u2019s Gravity Check, Traya Nets \u20b9500 Cr & More", "", None),
+    ("Karnataka invests Rs 500 crore in roads", "", None),
+    ("Government invests Rs 90 Cr in chip startup Demochip", "", ("Demochip", "Government", "Semiconductors")),
+    ("Truecaller to acquire AI voice assistant startup TaskGenie, creator of hiRobin", "", None),
+    ("Battery Smart files DRHP to raise Rs 1,650 Cr through IPO", "", None),
+])
+def test_real_headline_styles(title, body, want):
+    s = digest.startup_from({"title": title, "summary": "", "body": body, "url": "https://a.example", "source": "a"})
+    assert (s and (s["name"], s["lead"], s["subsector"])) == want
+
+
+def test_the_sheet_and_the_app_share_one_sector_list():
+    import json as j
+    import pathlib
+    from dealproof.sectors import WORDS
+    code = (pathlib.Path(__file__).parent.parent / "apps_script" / "Code.gs").read_text(encoding="utf-8")
+    assert all(f"[{j.dumps(sub)}, {j.dumps(words)}]" in code for _, sub, words in WORDS)

@@ -4,7 +4,7 @@ import re
 
 MAP = {
     "Fintech": {
-        "Lending": "lending, loan, nbfc, credit line, bnpl, embedded credit, supply chain finance, invoice discounting",
+        "Lending": "lending, loan, nbfc, credit line, bnpl, embedded credit, supply chain finance, invoice discounting, financing platform, financing solution",
         "Payments": "payments, upi, payment gateway, cross-border payment, merchant payments, pos",
         "Wealth and broking": "wealth, broking, mutual fund, investment app, robo-advisor, bonds platform",
         "Insurance": "insurtech, insurance, claims platform",
@@ -26,7 +26,7 @@ MAP = {
         "Care delivery": "telemedicine, clinic, hospital chain, home healthcare, mental health, fertility",
         "Diagnostics and devices": "diagnostics, medical device, medtech, medical imaging, wearables",
         "Biotech and pharma": "biotech, drug discovery, pharma, biologics, genomics",
-        "Health software": "healthtech, hospital software, ehr, clinical software, health records",
+        "Health software": "healthtech, healthcare, hospital software, ehr, clinical software, health records",
     },
     "Climate and mobility": {
         "Electric vehicles": "electric vehicle, ev, ev charging, battery swapping, e-scooter, e-bus",
@@ -34,13 +34,13 @@ MAP = {
         "Carbon and waste": "carbon, recycling, waste management, circular economy, sustainability",
     },
     "Consumer": {
-        "Brands": "d2c, consumer brand, beauty brand, fashion brand, snack brand, personal care, fmcg",
+        "Brands": "d2c, consumer brand, beauty brand, fashion brand, snack brand, personal care, pet care, fmcg",
         "Quick commerce and marketplaces": "quick commerce, marketplace, e-commerce, ecommerce, grocery delivery, social commerce",
         "Media and gaming": "gaming, creator economy, ott, short video, content platform",
         "Travel and food": "travel, hospitality, restaurant, cloud kitchen, foodtech",
     },
     "Industry and supply chain": {
-        "Logistics": "logistics, freight, trucking, fleet, last-mile, warehousing",
+        "Logistics": "logistics, supply chain, freight, trucking, fleet, last-mile, warehousing",
         "Manufacturing": "manufacturing, contract manufacturing, industrial, precision engineering, b2b materials",
         "Agriculture": "agritech, agriculture, farm, dairy, farmers, crop",
         "Construction and property": "proptech, real estate, construction, interior, building materials",
@@ -62,10 +62,12 @@ _PATTERNS = [(s, b, [(w, re.compile(rf"(?<![\w-]){re.escape(w)}s?(?![\w-])", re.
 
 def classify(text, title=""):
     """Best (sector, subsector) for a piece of text, or ("", "")."""
+    text, title = (f"{t or ''} {(t or '').replace('-', ' ')}" for t in (text, title))  # "solar-financing" also counts as two words
     best, points = ("", ""), 0
     for sector, sub, patterns in _PATTERNS:
-        score = sum((3 if p.search(title) else 0) + (1 if p.search(text or "") else 0) + (len(w) > 9) * 0.1 * bool(p.search(text or "")) for w, p in patterns)
-        score += 4 * bool(re.search(rf"(?<!\w){re.escape(sub)}(?!\w)", text or "", re.I))
+        score = sum((3 if p.search(title) else 0) + (1 if p.search(text) else 0) + (len(w) > 9) * 0.1 * bool(p.search(text)) for w, p in patterns)
+        name = re.compile(rf"(?<!\w){re.escape(sub)}(?!\w)", re.I)
+        score += 3 * bool(name.search(title)) + bool(name.search(text))
         if score > points:
             best, points = (sector, sub), score
     return best

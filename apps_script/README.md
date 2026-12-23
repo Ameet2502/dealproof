@@ -11,4 +11,6 @@ It runs on Google's computers with your laptop off, sends from your own Gmail, a
 
 Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed in the **Startups** tab. To score them in the full app, download that tab as CSV and use **Import a list**.
 
+To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.
+
 The script can open only this one Sheet and has no access to your inbox. News stories go to the AI service you choose. Nothing private is sent.

@@ -27,6 +27,9 @@ PACK = packs.load(COUNTRY_PACK)
 ZONE = ZoneInfo(env("DIGEST_TIMEZONE", "Asia/Kolkata"))
 MOST = 8
 RAISED = re.compile(r"^(?P<name>.{2,70}?)\s+(?:raises|raised|secures|secured|bags|bagged|lands|nets|gets|closes|picks up|receives|garners|mops up)\s+(?P<rest>.*(?:[₹$]|\bRs|\bINR|\bfunding\b|\bseed\b|\bseries\b|\bround\b|\bcrore\b|\bcr\b|\bmillion\b|\bmn\b).*)$", re.I)
+BACKED = re.compile(r"^(?P<lead>\w.{1,50}?)\s+(?:co-?leads?|leads?|led|invests?|invested|backs)\s+(?P<rest>.*?(?:[₹$]|\bRs|\bINR|\bseed\b|\bseries\b).*?)\s+(?:in|of)\s+(?P<who>.+)$", re.I)
+KIND = r"(?:startup|platform|firm|maker|company|brand|app|provider|player|lender|insurer|retailer|marketplace|unicorn)"
+ROUNDUP = re.compile(r"(?:&|\band)\s+(?:more|others)\b|\bthis week\b", re.I)  # a newsletter covering several companies
 LEADIN = re.compile(r"^(?:exclusive|breaking|funding alert|funding|news)\s*[:|]\s*", re.I)
 STAGE = re.compile(r"\b(pre.?seed|seed|angel|pre.?series\s*a\d?|series\s*[a-f]\d?|bridge)\b", re.I)
 _FIRM = r"(?:[A-Z][\w&'-]*|\d\w*)(?:\s+(?:[A-Z][\w&'-]*|\d\w*)){0,4}"
@@ -59,10 +62,17 @@ def plain(text, n):
 def startup_from(item):
     """Reads one funding story with rules. Blank means the story didn't say."""
     title = LEADIN.sub("", item["title"])
-    m = RAISED.match(title)
+    if ROUNDUP.search(title):
+        return None
+    m, lead = RAISED.match(title), ""
+    if not m and (b := BACKED.match(title)) and (re.search(rf"\b{KIND}\s+\S", b["who"], re.I) or re.search(r"\bround\b|\bseed\b|\bseries\b", b["rest"], re.I)):
+        who = re.split(r"[,;:(]|\s+(?:to|for|at|with|as)\s", re.sub(r"^.*\bround\s+(?:in|of)\s+", "", b["who"], flags=re.I))[0]
+        named = re.search(rf"^(?:.*\b{KIND}\s+)?((?:[A-Z0-9][\w.&'’-]*)(?:\s+[A-Z0-9][\w.&'’-]*){{0,3}})$", who)
+        if named and not re.match(r"(?:FY|H[12]\b|Q[1-4]\b|Series\b|India\b|20\d\d)", named[1]):
+            m, lead = {"name": named[1], "rest": b["rest"]}, b["lead"]
     if not m or NOT_A_ROUND.search(m["rest"]) or re.search(r"\b(?:startups|fund|ventures|capital|week|partners|here'?s|how|why|what|when|policy|govt|government)\b", m["name"], re.I):
         return None
-    name = re.sub(r"^(?:.*?\b(?:startup|platform|firm|maker|company|brand|app|provider|player|lender|insurer|retailer|marketplace|unicorn)\s+)", "", m["name"], flags=re.I)
+    name = re.sub(rf"^(?:.*?\b{KIND}\s+)", "", m["name"], flags=re.I)
     name = re.sub(r"^[A-Z][\w-]*(?:\s+[a-z][\w-]*)+\s+(?=[A-Z0-9])", "", name).strip(" ,'\"")
     if not 1 < len(name) < 60 or not re.match(r"[A-Z0-9]", name):
         return None
@@ -73,9 +83,10 @@ def startup_from(item):
     for key, pattern in (("stage", STAGE), ("lead", LED), ("founders", FOUNDED)):
         hit = pattern.search(body)
         got[key] = plain(hit[1], 120).strip(" ,&").removesuffix(" and") if hit else ""
+    got["lead"] = got["lead"] or lead
     about = next((w for s in sentences(article)[:12] if squash(name) in squash(s) and (w := WHAT.search(s))), None)
     got["about"] = plain(about[1], 150) if about else ""
-    got["sector"], got["subsector"] = sectors.classify(item["title"] + ". " + article[:1500], title)
+    got["sector"], got["subsector"] = sectors.classify(item["title"] + ". " + article[:1500], title + ". " + got["about"])
     got["accounts"] = next((a for s in sentences(article) if re.search(r"\b(?:the (?:company|startup)|its?)\b", s, re.I) or squash(name) in squash(s) if (a := figures(s, item["url"]))), None)
     if not got["sector"] and item.get("hint"):  # it came from a search for this sector
         got["sector"], _, got["subsector"] = item["hint"].partition(" / ")
@@ -120,7 +131,7 @@ def read_stories(stories, model):
                 if n < 1 or not name or len(name) > 60:
                     continue
                 old = found.get(start + n - 1) or {"url": x["url"], "site": x["source"]}
-                sector, sub = sectors.classify(x["title"] + " " + x["summary"] + " " + x.get("body", "")[:1500], x["title"])
+                sector, sub = sectors.classify(x["title"] + " " + x["summary"] + " " + x.get("body", "")[:1500], x["title"] + ". " + plain(r.get("does"), 150))
                 if not sector and x.get("hint"):
                     sector, _, sub = x["hint"].partition(" / ")
                 found[start + n - 1] = {"name": name, "about": plain(r.get("does"), 150) or old.get("about", ""), "url": x["url"], "site": x["source"], "sector": sector, "subsector": sub, "accounts": old.get("accounts"),

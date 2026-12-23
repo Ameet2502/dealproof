@@ -6,6 +6,7 @@ class Tab {
   constructor() { this.rows = []; }
   getLastRow() { return this.rows.length; }
   getMaxRows() { return 1000; }
+  getLastColumn() { return Math.max(0, ...this.rows.map(r => r.length)); }
   setFrozenRows() {}
   appendRow(r) { this.rows.push([...r]); }
   deleteRows(at, n) { this.rows.splice(at - 1, n); }
@@ -80,7 +81,7 @@ const tests = {
   'set up is repeatable and makes one daily trigger'() {
     const w = world({ web });
     w.box.setup(); w.box.setup();
-    assert.deepEqual(Object.keys(w.tabs), ['Settings', 'Startups', 'News', 'Openings', 'Log']);
+    assert.deepEqual(Object.keys(w.tabs), ['Settings', 'Startups', 'News', 'Openings', 'My list', 'Log']);
     assert.equal(w.triggers.length, 1);
     assert.equal(w.tabs.Settings.rows.filter(r => r[0] === 'Sectors').length, 1);
   },
@@ -138,13 +139,36 @@ const tests = {
       w.box.daily(); assert.equal(w.mail.length, 1);
     }
   },
+  'researches the companies on My list'() {
+    let sent = '';
+    const w = world({ keys: { EXA_API_KEY: 'b', GROQ_API_KEY: 'c' }, web: (u, o, res) => {
+      if (u.includes('groq')) { sent += o.payload; return res(200, { choices: [{ message: { content: '{"startups": [], "views": [{"n": 1, "view": "Watch"}]}' } }] }); }
+      if (u.includes('exa.ai') && JSON.parse(o.payload).query.includes('"Listdemo" startup')) return res(200, { results: [{ title: 'Listdemo', url: 'https://news.example/l', text: 'Listdemo was founded by Tara Bose. Listdemo reported revenue of Rs 7 crore in FY26.' }] });
+      return web(u, o, res);
+    } });
+    w.box.setup(); w.tabs.Settings.rows.find(r => r[0] === 'Startups per email')[1] = 4;
+    w.tabs['My list'].rows = [['Exported on 23 Dec'], [], ['S.No', 'Company Name', 'Overview', 'Practice Area & Feed', 'Domain Name'],
+      [1, 'Listdemo', 'Secret pasted overview about lending', 'Fintech', 'listdemo.example'], [2, 'LISTDEMO Pvt Ltd', '', '', ''], [3, '=EVIL()', '', '', 'javascript:alert(1)'], [4, 'Tapdemo', '', '', ''], ['', '', '', '', ''], [5, 'Thirddemo', '', '', ''], [6, 'Fourthdemo', '', '', '']];
+    w.box.daily();
+    const S = Object.fromEntries(w.tabs.Startups.rows.slice(1).map(r => [r[1], r]));
+    assert.equal(S.Listdemo[6], 'Tara Bose'); assert.equal(S.Listdemo[10], 'Revenue \u20b97 crore in FY2026'); assert.equal(S.Listdemo[3], 'Fintech'); assert.equal(S.Listdemo[13], 'https://listdemo.example'); assert(/on your list/.test(S.Listdemo[15]));
+    assert.equal(w.tabs.Startups.rows.filter(r => /tapdemo/i.test(r[1])).length, 1); assert(S.Tapdemo[13].includes('inc42'));
+    assert(w.tabs.Startups.rows.length <= 5 && !/javascript:/.test(w.mail[0].body + w.mail[0].htmlBody)); assert(/more on My list/.test(w.mail[0].body));
+    assert(sent.includes('Listdemo') && !sent.includes('Secret pasted'), 'pasted text stays in the Sheet');
+    w.box.sendNow(); assert.equal(w.tabs.Startups.rows.filter(r => r[1] === 'Listdemo').length, 1); assert(w.tabs.Startups.rows.some(r => r[1] === 'Fourthdemo'));
+  },
   'reads real headline styles'() {
     const w = world({ web }), f = t => { const s = w.box.startupFrom({ title: t, summary: '', body: '', url: 'u', site: 's' }); return s && [s.name, s.amount, s.stage, s.lead].join('|'); };
     assert.equal(f('Ambak raises $15 million in Series A round led by Z47 and Quona Capital'), 'Ambak|$15 million|Series A|Z47 and Quona Capital');
     assert.equal(f('Metafin Nets \u20b9150 Cr From Lightrock To Expand Rural Solar Financing'), 'Metafin|\u20b9150 crore||');
     assert.equal(f('Solar lender Metademo Nets \u20b9150 Cr In Series A'), 'Metademo|\u20b9150 crore|Series A|');
     assert.equal(f('Ice Cream Brand HOCCO Bags \u20b9460 Cr To Expand Pan-India'), 'HOCCO|\u20b9460 crore||');
-    for (const t of ['PhonePe gets SEBI nod for IPO worth Rs 12,000 crore', 'Peak XV raises $1.3 billion for new India fund', 'Indian Startups Raised About $410 Mn This Week', 'Acko Faces \u20b98.24 Cr Claim From Coverfox Ahead Of IPO', "Here's how Soket AI raised $23 Mn seed"]) assert.equal(f(t), null, t);
+    assert.equal(f('L Catterton leads Rs 330 Cr Series C round in supply chain startup Prozo'), 'Prozo|\u20b9330 crore|Series C|L Catterton');
+    assert.equal(f('upGrad invests Rs 38 Cr in AI healthcare startup Lymph Labs'), 'Lymph Labs|\u20b938 crore||upGrad');
+    const sector = (t, body) => w.box.startupFrom({ title: t, summary: '', body, url: 'u', site: 's' }).subsector;
+    assert.equal(sector('Healthcare startup Zoomedo raises pre-seed round led by Utkarsh Classes founders', 'The education group backed it. Education is its main business.'), 'Health software');
+    assert.equal(sector('Solar-financing platform Metafin raises Rs 150 Cr', 'Metafin provides financing solutions for rooftop solar panels and electric vehicles. It may add insurance.'), 'Lending');
+    for (const t of ['PhonePe gets SEBI nod for IPO worth Rs 12,000 crore', 'Peak XV raises $1.3 billion for new India fund', 'Indian Startups Raised About $410 Mn This Week', 'Acko Faces \u20b98.24 Cr Claim From Coverfox Ahead Of IPO', "Here's how Soket AI raised $23 Mn seed", 'Deeptech\u2019s Gravity Check, Traya Nets \u20b9500 Cr & More', 'Karnataka invests Rs 500 crore in roads']) assert.equal(f(t), null, t);
   },
 };
 let bad = 0;
