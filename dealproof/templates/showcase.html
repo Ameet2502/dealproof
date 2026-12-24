@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}DealProof{% endblock %}
+{% block body %}
+<div class="row"><b>DealProof</b><a href="/login">Team</a></div>
+<h1>Startups worth a look, checked against public pages</h1>
+<p class="lead">New rounds found every morning by VC Daily. A first look then reads public pages about the round, the founders and the customers.</p>
+{% if n %}<dl class="tally"><div><dt>Startups</dt><dd>{{ n }}</dd></div><div><dt>First looks done</dt><dd>{{ looked }}</dd></div><div><dt>Sectors</dt><dd>{{ sectors|length }}</dd></div></dl>
+<form class="filters" method="get" action="/"><div><label for="sector">Sector</label><select id="sector" name="sector"><option value="">All sectors</option>{% for name, count in sectors %}<option value="{{ name }}"{% if sector == name %} selected{% endif %}>{{ name }} ({{ count }})</option>{% endfor %}</select></div><button class="main">Show</button></form>
+<section>{% if rows %}<ol class="queue">{% for r in rows %}<li><div class="q-name"><a href="/startups/{{ r.id }}">{{ r.name }}</a><p>{{ r.about or 'No description yet' }}</p><p class="soft">{{ r.sector }}{% if r.stage %}, {{ r.stage }}{% endif %}{% if r.city %}, {{ r.city }}{% endif %}{% if r.country %}, {{ r.country }}{% endif %}</p></div>
+<div class="q-score"><p>{{ r.round_text or "Round size not public" }}</p></div>
+<div class="q-why">{% if r.look %}<p{% if r.look.call %} class="good"{% endif %}>{{ 'First look: worth a first call' if r.look.call else 'First look done' }}</p>{% endif %}</div></li>{% endfor %}</ol>{% else %}<p>Nothing in this sector yet. Choose All sectors to see the rest.</p>{% endif %}</section>
+{% else %}<p class="note" role="status">The list is being brought in. Open this page again in a minute.</p>{% endif %}
+<section><h2>See a full deck check</h2><p>DealProof also compares a pitch deck with the company's own papers and shows every line that doesn't match. <a href="https://ameet2502.github.io/dealproof/">Open the sample, made with an invented company</a>.</p></section>
+<p class="hint">Found in public news. Open the source before you rely on a line. This is not investment advice.</p>
+{% endblock %}

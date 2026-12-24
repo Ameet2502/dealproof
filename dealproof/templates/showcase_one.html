@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block title %}{{ s.name }}, DealProof{% endblock %}
+{% block body %}
+<p class="noprint"><a href="/">All startups</a></p>
+<h1>{{ s.name }}</h1><p class="lead">{{ s.about or 'No description yet.' }}</p>
+<p class="soft">{{ s.sector }}{% if s.subsector %}, {{ s.subsector }}{% endif %}{% if s.stage %}, {{ s.stage }}{% endif %}{% if s.city %}, {{ s.city }}{% endif %}{% if s.country %}, {{ s.country }}{% endif %}{% if s.website %}. <a href="{{ s.website }}" target="_blank" rel="noopener noreferrer">Website</a>{% endif %}{% if s.news_url %}. <a href="{{ s.news_url }}" target="_blank" rel="noopener noreferrer">Source</a>{% endif %}</p>
+<dl class="facts">{% for label, v in [('Round', s.round_text), ('Founders', s.founders), ('Investors', s.investors)] %}{% if v %}<div><dt>{{ label }}</dt><dd>{{ v }}</dd></div>{% endif %}{% endfor %}</dl>
+<section class="panel gap"><h2>First look, without a deck</h2>{% if s.look %}{% if s.look.call %}<p><b>Worth a first call.</b></p>{% endif %}
+{% if s.look.checks %}<ul class="plain">{% for c in s.look.checks %}<li><b>{{ c.what }}</b> <span class="tag {{ 'verified' if c.state == 'good' else 'supported' }}">{{ 'Found' if c.state == 'good' else 'They say' }}</span><p>{{ c.said }}{% if c.url and c.url.startswith(('http://', 'https://')) %} “{{ c.quote }}” <a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.site }}</a>{% endif %}</p></li>{% endfor %}</ul>{% else %}<p>Public pages didn't confirm anything yet.</p>{% endif %}
+<p class="hint">From {{ s.look.pages }} public pages on {{ s.look.at }}.{% if s.look.more %} Points that are still open are shown to the team only.{% endif %}</p>{% else %}<p>Not done yet.</p>{% endif %}</section>
+{% endblock %}

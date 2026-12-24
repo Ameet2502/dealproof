@@ -83,7 +83,9 @@ The rest is filled in by `render.yaml`.
 
 ## Who gets which link
 
-Open **Fund settings**, **Share links**. The guest link lets VCs read the queue, startups and checks, and change nothing. The team link opens everything, including delete. Changing the team code switches both links off at once.
+Anyone can open the plain address with no code. They see the startups VC Daily found and what the first looks confirmed, and can change nothing. Set `PUBLIC` to `0` on Render to close it.
+
+For the rest, open **Fund settings**, **Share links**. The guest link lets VCs read the queue, startups and checks, and change nothing. The team link opens everything, including delete. Changing the team code switches both links off at once.
 
 ## Look after it
 

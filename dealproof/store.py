@@ -580,6 +580,19 @@ def save_startups(team, items, source, demo=False):
     return added, updated
 
 
+def close_others(team, names):
+    """Only the startups named here stay on the open page."""
+    from .sourcing import key_of
+    keep = {key_of(n) for n in names}
+    with Session(engine) as s:
+        for r in s.scalars(select(Startup).where(Startup.team == team, Startup.data.contains('"open"'))):
+            if r.key not in keep:
+                data = json.loads(r.data)
+                data.pop("open", None)
+                r.data = json.dumps(data)
+        s.commit()
+
+
 def list_startups(team, status=None):
     with Session(engine) as s:
         where = [Startup.team == team] + ([Startup.status == status] if status else [])

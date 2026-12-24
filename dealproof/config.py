@@ -45,6 +45,7 @@ IDLE_SECONDS = float(env("IDLE_SECONDS", "15"))  # how often an idle worker look
 FOCUS_SECTORS = [x.strip() for x in env("FOCUS_SECTORS").split(",") if x.strip()]
 BEHIND_PROXY = env("BEHIND_PROXY", "0") == "1"  # hosts such as Render pass the visitor's address in a header
 SECURE_COOKIES = env("SECURE_COOKIES", "0") == "1"
+PUBLIC = env("PUBLIC", "0") == "1"  # anyone sees the startups and first looks. See showcase.py
 
 
 def _secret():

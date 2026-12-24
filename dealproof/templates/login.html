@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}Sign in, DealProof{% endblock %}
 {% block body %}
 <section class="signin"><h1>Check a pitch deck against the records</h1>
-<p>Sign in with your team's code.</p>
+{% if public %}<p>This part holds founders' private papers, so it is for the team. Open your team link, or type the team's code once.</p><p><a href="/">See the startups, no code needed</a></p>{% else %}<p>Sign in with your team's code.</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/login"><label for="code">Sign-in code</label>
 <input id="code" name="code" type="password" autocomplete="current-password" required autofocus>

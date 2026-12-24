@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import bridge, config, demo, digest, doctor, flow, founders, fund, lead, lps, market, outreach, packs, rank, safe_read, sectors, sourcing, store, tracxn
+from . import bridge, config, demo, digest, doctor, flow, founders, fund, lead, lps, market, outreach, packs, rank, safe_read, sectors, showcase, sourcing, store, tracxn
 from .llm import LLMError
 
 PACK = packs.load(config.COUNTRY_PACK)
@@ -90,8 +90,17 @@ def setup(app, page, team_of, rupees, model, links=None):
         return sorted(rows, key=lambda r: -r["score"])
 
     @router.get("/", response_class=HTMLResponse)
-    def home(request: Request):
+    def home(request: Request, sector: str = ""):
+        if config.PUBLIC and not request.session.get("team"):
+            shown = showcase.rows(showcase.team())
+            showcase.refresh(showcase.team())
+            counts = {}
+            for r in shown:
+                counts[r["sector"]] = counts.get(r["sector"], 0) + 1
+            return page(request, "showcase.html", n=len(shown), looked=sum(bool(r["look"]) for r in shown), sectors=sorted(counts.items(), key=lambda x: -x[1]), sector=sector,
+                        rows=[r for r in shown if sector in ("", r["sector"])][:200])
         team = team_of(request)
+        showcase.refresh(team)
         rows, trends = flow.ranked(team)
         profile = store.get_profile(team)
         counts = {}
@@ -229,6 +238,11 @@ def setup(app, page, team_of, rupees, model, links=None):
 
     @router.get("/startups/{startup_id}", response_class=HTMLResponse)
     def startup(request: Request, startup_id: str):
+        if config.PUBLIC and not request.session.get("team"):
+            s = next((r for r in showcase.rows(showcase.team()) if r["id"] == startup_id), None)
+            if not s:
+                raise HTTPException(404)
+            return page(request, "showcase_one.html", s=s)
         team, s = team_of(request), one(request, startup_id)
         rows, _ = flow.ranked(team)
         place = next((i for i, r in enumerate(rows, 1) if r["id"] == startup_id), 0)

@@ -51,7 +51,10 @@ def pull(team, client=None):
         items = [tidy(x) for x in rows if isinstance(x, dict)]
     except (ValueError, KeyError, TypeError) as exc:
         raise httpx.HTTPError("VC Daily's list is closed or unreadable") from exc
-    return store.save_startups(team, [x for x in items if x.get("name")], SOURCE)
+    items = [x | {"open": dict(x)} for x in items if x.get("name")]  # "open" is what VC Daily itself shows to everyone
+    done = store.save_startups(team, items, SOURCE)
+    store.close_others(team, [x["name"] for x in items])  # a startup taken off VC Daily's page leaves the open page too
+    return done
 
 
 _looking = defaultdict(threading.Lock)  # one look at a time for each startup

@@ -201,7 +201,7 @@ def team_of(request):
 
 
 def page(request, name, status=200, **data):
-    return view.TemplateResponse(request, name, data | {"temporary": config.TEMPORARY, "team": request.session.get("team"), "look": bool(request.session.get("look"))}, status_code=status)
+    return view.TemplateResponse(request, name, data | {"public": config.PUBLIC, "temporary": config.TEMPORARY, "team": request.session.get("team"), "look": bool(request.session.get("look"))}, status_code=status)
 
 
 UPLOADS = asyncio.Semaphore(1)  # files are held in memory while they are saved, so one upload at a time does that
@@ -294,6 +294,8 @@ def activity(request: Request):
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
+    if request.session.get("team") in TEAMS.values():
+        return RedirectResponse("/", 303)
     return page(request, "login.html")
 
 
@@ -333,7 +335,7 @@ def open_link(request: Request, token: str):
 @app.post("/logout")
 def logout(request: Request):
     request.session.clear()
-    return RedirectResponse("/login", 303)
+    return RedirectResponse("/" if config.PUBLIC else "/login", 303)
 
 
 @app.get("/deals", response_class=HTMLResponse)

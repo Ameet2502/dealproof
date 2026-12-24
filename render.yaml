@@ -10,6 +10,7 @@ services:
       - {key: TEAM_NAME, value: "IIC"}
       - {key: TEAM_CODE, generateValue: true} # the sign-in code. Render makes it up: read it under Environment
       - {key: DATABASE_URL, sync: false} # without it nothing is kept after a restart
+      - {key: PUBLIC, value: "1"} # anyone sees the startups and first looks. Decks and deal checks stay with the team
       - {key: SECRET_KEY, generateValue: true}
       - {key: SECURE_COOKIES, value: "1"}
       - {key: WORKERS, value: "1"}
