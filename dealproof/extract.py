@@ -65,8 +65,14 @@ def forecast(line, today=None):
     return bool(ahead) and all(ahead)
 
 
+# AI models and web pages print the same words with other hyphens, quote marks and invisible characters. Those aren't different words.
+SAME = str.maketrans({**dict.fromkeys(map(chr, (0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2212)), "-"), **dict.fromkeys("\u2018\u2019\u201b\u2032", "'"), **dict.fromkeys("\u201c\u201d\u201f\u2033", '"'),
+                      **dict.fromkeys("\u200b\u200c\u200d\u2060\ufeff\u00ad*", None), "\u2026": "..."})
+
+
 def squash(text):
-    return re.sub(r"\s+", " ", text or "").strip().lower()
+    """The same words in one plain form, for comparing. Never shown to anyone."""
+    return re.sub(r"\s+", " ", (text or "").translate(SAME)).strip().lower()
 
 
 def read_value(unit, text, pack):

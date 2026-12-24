@@ -16,6 +16,7 @@ PARTS = {
     "evidence": ("Evidence", "How much of the story is backed by records", 5),
 }
 DEFAULT = {k: v[2] for k, v in PARTS.items()}
+SURE = 0.5  # with less of the data known, no total is shown: 98 of 100 from two facts misleads
 STAGES = ["pre-seed", "seed", "pre-series a", "series a", "series b", "later"]
 
 
@@ -166,7 +167,7 @@ def score_one(s, ctx, weights):
     known = weight_known / weight_all if weight_all else 0
     # Pull a score with little behind it towards the middle, so gaps don't win.
     priority = total * known + 40 * (1 - known)
-    return {"total": round(total), "known": round(known * 100), "priority": round(priority, 1), "parts": parts, "review": reasons(s, parts, total, known)}
+    return {"total": round(total), "known": round(known * 100), "sure": known >= SURE, "priority": round(priority, 1), "parts": parts, "review": reasons(s, parts, total, known)}
 
 
 def reasons(s, parts, total, known):
@@ -209,22 +210,23 @@ def trends(startups, news, today=None):
     today, out = today or date.today(), {}
     keys = {(s.get("sector"), s.get("subsector")) for s in startups} | {(a, b) for a, b, _ in news}
     keys |= {(k[0], "") for k in keys}
+    def age(s):
+        try:
+            return (today - date.fromisoformat((s.get("last_round_date") or "")[:10])).days
+        except ValueError:
+            return None
+    dated = [(s, age(s)) for s in startups if age(s) is not None]
+    goes_back = any(a > 365 for _, a in dated)  # a list of only new rounds, like a daily news feed, has no year before to compare with
     belongs = lambda sector, sub, key: sector == key[0] and key[1] in ("", sub)
     for key in keys:
         if not key[0] or key[0] == "Other":
             continue
-        ages = []
-        for s in startups:
-            if belongs(s.get("sector"), s.get("subsector"), key) and s.get("last_round_date"):
-                try:
-                    ages.append((today - date.fromisoformat(s["last_round_date"][:10])).days)
-                except ValueError:
-                    pass
+        ages = [a for s, a in dated if belongs(s.get("sector"), s.get("subsector"), key)]
         new, old = sum(0 <= a <= 365 for a in ages), sum(365 < a <= 730 for a in ages)
         heard = [(today - d).days for a, b, d in news if belongs(a, b, key)]
         recent, before = sum(0 <= a <= 14 for a in heard), sum(14 < a <= 28 for a in heard)
         parts = []
-        if new + old >= 4:
+        if new + old >= 4 and goes_back:
             parts.append((scale((new + 1) / (old + 1), [(0.3, 10), (0.7, 35), (1, 50), (1.5, 70), (3, 95)]), f"{new} rounds in the last year, {old} the year before"))
         if recent + before >= 5 and before:
             parts.append((scale((recent + 1) / (before + 1), [(0.3, 20), (1, 50), (2, 80), (4, 95)]), f"{recent} news stories in two weeks, {before} in the two before"))

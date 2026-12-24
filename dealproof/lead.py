@@ -6,6 +6,7 @@ import re
 from . import market, packs, rank, sectors
 from .config import COUNTRY_PACK
 from .extract import squash
+from .founders import sentences
 from .llm import LLMError, rows
 from .sourcing import key_of, tidy
 
@@ -170,7 +171,11 @@ def from_web(brief, llm, client=None):
         except (KeyError, ValueError, IndexError, TypeError):
             continue
         body = squash(r["title"] + " " + r["text"])
-        if n > 0 and 1 < len(name) < 80 and len(quote) > 12 and squash(quote) in body and squash(name) in squash(quote):
+        if n < 1 or not 1 < len(name) < 80 or squash(name) not in body:
+            continue
+        if len(quote) < 13 or squash(quote) not in body or squash(name) not in squash(quote):  # not word for word, so copy the page's own line about it
+            quote = next((x for x in [*sentences(r["text"]), r["title"]] if squash(name) in squash(x)), "")
+        if quote:
             out.append(tidy({"name": name, "about": quote[:400], "found_at": r["url"]}))
     return out, results
 

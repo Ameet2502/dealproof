@@ -34,7 +34,7 @@ def tidy(row):
         sector, sub = sectors.classify(about, about)
     out = {"name": name, "about": about, "sector": sector or "Other", "subsector": sub, "city": text("City", "city"), "country": text("Country", "country"), "founders": text("Founders", "founders"),
            "stage": text("Company Stage", "stage"), "round_text": text("Latest Round Amount", "amount"), "website": text("Website", "website"), "news_url": text("Source", "url"),
-           "investors": ", ".join(dict.fromkeys(x.strip() for x in f"{text('Investors', 'investors')},{text('Lead Investor', 'lead')}".split(",") if x.strip()))}
+           "investors": ", ".join(dict.fromkeys(x.strip() for x in f"{text('Investors', 'investors')},{text('Lead Investor', 'lead')}".replace(" and ", ",").split(",") if x.strip()))}
     out["last_round_date"] = text("Date", "date")[:10] if out["round_text"] else ""
     out["website"] = out["website"] if out["website"].startswith(("http://", "https://")) else ""
     out["news_url"] = out["news_url"] if out["news_url"].startswith(("http://", "https://")) else ""

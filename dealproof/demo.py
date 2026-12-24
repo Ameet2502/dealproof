@@ -69,7 +69,7 @@ def load(team, samples=None):
     """Safe to run twice. Your own profile and startups are left alone."""
     store.save_startups(team, startups(), "Demo", demo=True)
     if not store.get_profile(team).get("fund"):
-        store.save_profile(team, store.get_profile(team) | PROFILE)
+        store.save_profile(team, PROFILE | store.get_profile(team))
     for lp in lps.SEED:
         store.save_contact(team, "lp", lp["name"], **{k: v for k, v in lp.items() if k != "name"})
     folder = Path(samples or Path(__file__).resolve().parent.parent / "samples" / "demo")
@@ -84,3 +84,11 @@ def load(team, samples=None):
         month = lambda back: f"{(today.year * 12 + today.month - 1 - back) // 12}-{(today.year * 12 + today.month - 1 - back) % 12 + 1:02d}"
         store.save_update(team, held, month(2), {"revenue": 31e5, "cash": 2.1e7, "burn": 14e5, "customers": 13, "employees": 29}, "")
         store.save_update(team, held, month(1), {"revenue": 38e5, "cash": 1.7e7, "burn": 19e5, "customers": 14, "employees": 31}, "Won a second port terminal. Burn rose with two hires.")
+
+
+def remove(team):
+    """Takes the demo out, with the demo fund's settings. What you set yourself stays."""
+    store.remove_demo(team)
+    mine = store.get_profile(team)
+    if mine.get("fund") == PROFILE["fund"]:
+        store.save_profile(team, {k: v for k, v in mine.items() if PROFILE.get(k) != v})

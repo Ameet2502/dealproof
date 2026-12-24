@@ -21,6 +21,7 @@ CALL, WATCH, CARE, UNFIT, LITTLE = "Worth a first call", "Watch", "Look closer f
 RAISED = re.compile(r"\b(?:rais(?:es|ed|ing)|secur(?:es|ed)|bag(?:s|ged)|clos(?:es|ed)|land(?:s|ed)|funding|round|backed|invest(?:ed|s|ment))\b", re.I)
 SELLS = re.compile(r"\b(?:customers?|clients?|users?|merchants?|revenue|ARR|GMV|orders?|profitable|contracts?|pilots?)\b", re.I)
 COUNTED = re.compile(r"\d[\d,.]*\s*(?:\+|k|m|mn|million|lakh|crore)?\+?\s+(?:[a-z-]+\s+){0,2}(?:customers|clients|users|merchants|teams|projects|installations|stores|lenders|subscribers|downloads|orders|farmers|schools|hospitals|law firms|businesses)\b", re.I)
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 FOLLOWS = re.compile(r"^(?:It|Its|The (?:startup|start-up|company|firm|platform|app|brand|lender|fintech)|They)\b")
 FOUNDED = re.compile(r"\b(?:[Cc]o-?)?[Ff]ounded(?: in \d{4})? by (?:brothers |sisters |friends )?((?:[A-Z][\w.'’-]+(?:\s+[A-Z][\w.'’-]+){0,3}(?:,\s*|\s+and\s+|\s*&\s*)?){1,5})|\bfounders?,? ([A-Z][\w.'’-]+\s+[A-Z][\w.'’-]+)")
 TROUBLE = re.compile(r"\b(?:lawsuits?|sued|sues|arrest(?:ed|s)?|charge ?sheet|insolvency|bankrupt(?:cy)?|nclt|layoffs?|lays? off|laid off|shut(?:s|ting)? down|shuts|ceased operations|fined|penalty|raided|defaulted|"
@@ -131,7 +132,7 @@ def take(s, profile=None, client=None, today=None):
     met = [n.strip() for n in people if any(_met(n, x) for x, _ in lines)]
     add("Founders", "good" if met else "missing", f"Named in public: {', '.join(met)}." if met else "No founder could be confirmed by name.", next(((x, p) for x, p in lines if met and _met(met[0], x)), None))
 
-    sells = next(((x, p) for x, p in lines if (x, p) in ours and SELLS.search(x) and re.search(r"\d", x) and not RAISED.search(x)), None) or next(((x, p) for x, p in ours if COUNTED.search(x)), None)
+    sells = next(((x, p) for x, p in lines if (x, p) in ours and SELLS.search(x) and re.search(r"\d", YEAR.sub("", x)) and not RAISED.search(x)), None) or next(((x, p) for x, p in ours if COUNTED.search(x)), None)
     add("Customers or revenue", "claim" if sells else "missing", "They say this in public. Nobody has checked it." if sells else "No figure for customers or revenue is public.", sells)
 
     bad = [(x, p) for x, p in ours if TROUBLE.search(x) and not SOLVES.search(x)]

@@ -131,7 +131,7 @@ def setup(app, page, team_of, rupees, model, links=None):
 
     @router.post("/demo")
     def demo_on(request: Request, remove: str = Form("")):
-        (store.remove_demo if remove else demo.load)(team_of(request))
+        (demo.remove if remove else demo.load)(team_of(request))
         return back("/")
 
     # -------------------------------------------------------- lead agent
