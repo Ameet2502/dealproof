@@ -7,8 +7,9 @@ services:
     region: singapore # the closest to India. Pick the same region for the database
     healthCheckPath: /health
     envVars:
-      - {key: TEAMS, sync: false} # IIC:a-long-private-code
-      - {key: DATABASE_URL, sync: false}
+      - {key: TEAM_NAME, value: "IIC"}
+      - {key: TEAM_CODE, generateValue: true} # the sign-in code. Render makes it up: read it under Environment
+      - {key: DATABASE_URL, sync: false} # without it nothing is kept after a restart
       - {key: SECRET_KEY, generateValue: true}
       - {key: SECURE_COOKIES, value: "1"}
       - {key: WORKERS, value: "1"}
@@ -16,9 +17,8 @@ services:
       - {key: FOCUS_SECTORS, value: "AI, Fintech, Consumer, Education and law / Law"} # what to look for until Fund settings says otherwise
       - {key: IDLE_SECONDS, value: "600"} # lets a free database rest between visits. New decks still start at once
       - {key: STORAGE_MB, value: "700"} # stop taking files before a 1 GB database is full
-      - {key: LLM_BASE_URL, sync: false}
-      - {key: LLM_MODEL, sync: false}
+      - {key: LLM_BASE_URL, value: "https://api.groq.com/openai/v1"}
+      - {key: LLM_MODEL, value: "openai/gpt-oss-120b"}
       - {key: LLM_API_KEY, sync: false}
-      - {key: VC_MAIL_RELAY, sync: false} # leave empty until founders may be emailed from here
       - {key: TAVILY_API_KEY, sync: false}
       - {key: EXA_API_KEY, sync: false}

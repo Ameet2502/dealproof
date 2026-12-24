@@ -74,9 +74,9 @@ DealProof is the second system in this repository. It checks a pitch deck agains
 
 | Setting | What it is |
 |---|---|
-| `TEAMS` | `IIC:a-long-private-code`. The code is the only password, so use at least 12 characters that nobody can guess |
-| `DATABASE_URL` | The connection address from Neon |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | The AI model. Without them, built-in rules read the decks |
+| `TEAM_CODE` | The only password. Render makes it up: open the service, **Environment**, and press the eye next to it. Change it there to shut everyone out |
+| `DATABASE_URL` | The connection address from Neon. Until it is set, nothing is kept after a restart |
+| `LLM_API_KEY` | The Groq key. Without it, built-in rules read the decks |
 | `TAVILY_API_KEY`, `EXA_API_KEY` | Web search. Optional |
 
 The rest is filled in by `render.yaml`.

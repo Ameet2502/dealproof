@@ -201,7 +201,7 @@ def team_of(request):
 
 
 def page(request, name, status=200, **data):
-    return view.TemplateResponse(request, name, data | {"team": request.session.get("team"), "look": bool(request.session.get("look"))}, status_code=status)
+    return view.TemplateResponse(request, name, data | {"temporary": config.TEMPORARY, "team": request.session.get("team"), "look": bool(request.session.get("look"))}, status_code=status)
 
 
 UPLOADS = asyncio.Semaphore(1)  # files are held in memory while they are saved, so one upload at a time does that
@@ -260,6 +260,7 @@ def health(deep: int = 0):
     if deep:
         try:
             out["database"] = store.ping()
+            out["kept"] = not config.TEMPORARY
             n, minutes = store.waiting()
             out |= {"waiting": n, "oldest_minutes": minutes, "worker": out["ok"]}
             out["ok"] = out["ok"] and out["database"] and minutes < 60

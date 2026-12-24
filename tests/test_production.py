@@ -252,3 +252,19 @@ def test_a_rupee_sign_read_as_a_digit_is_not_called_a_lie(monkeypatch):
     monkeypatch.setattr(ingest, "read", seen)
     claim = next(c for c in pipeline.run("Plain", deck + papers)["claims"] if c["metric"] == "revenue")
     assert claim["status"] == "not_proven" and "read as a digit" in claim["reason"]
+
+
+def test_a_host_can_make_the_code_and_start_without_keys(monkeypatch):
+    from dealproof import config, llm
+    monkeypatch.setenv("TEAMS", "")
+    monkeypatch.setenv("TEAM_NAME", "IIC")
+    monkeypatch.setenv("TEAM_CODE", "aB3+/long,made:up=")
+    assert config.teams() == {"aB3+/long,made:up=": "IIC"}
+    monkeypatch.setenv("TEAM_CODE", "short")
+    assert config.teams() == {}, "a code that is easy to guess is not used"
+    monkeypatch.setenv("LLM_MODEL", "m")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.groq.com/openai/v1")
+    assert llm.from_env() is None, "a hosted model without its key is off, not broken"
+    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+    assert llm.from_env()

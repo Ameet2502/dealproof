@@ -95,7 +95,8 @@ def from_env():
     """None when no model is set: the app then runs on built-in rules only."""
     providers = []
     for prefix in ("LLM", "LLM2", "LLM3"):
-        if env(f"{prefix}_MODEL") and env(f"{prefix}_BASE_URL"):
+        hosted = env(f"{prefix}_BASE_URL").startswith("https://")  # needs a key. A model on your own machine does not
+        if env(f"{prefix}_MODEL") and env(f"{prefix}_BASE_URL") and (env(f"{prefix}_API_KEY") or not hosted):
             providers.append({"base_url": env(f"{prefix}_BASE_URL"), "model": env(f"{prefix}_MODEL"),
                               "key": env(f"{prefix}_API_KEY")})
     return LLM(providers, rpm=int(env("LLM_RPM", "10"))) if providers else None

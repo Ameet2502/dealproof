@@ -30,6 +30,8 @@ if DATABASE_URL.startswith("postgres://"):
 elif DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgresql://"):]
 
+TEMPORARY = bool(env("RENDER")) and DATABASE_URL.startswith("sqlite")  # a free host wipes its own disk at every restart
+
 COUNTRY_PACK = env("COUNTRY_PACK", "india")
 MAX_FILE_MB = int(env("MAX_FILE_MB", "25"))
 MAX_PAGES = int(env("MAX_PAGES", "120"))
@@ -67,4 +69,6 @@ def teams():
             name, code = part.split(":", 1)
             if name.strip() and code.strip():
                 out[code.strip()] = name.strip()
+    if len(env("TEAM_CODE").strip()) >= 12:  # one team, with a code the host made up
+        out[env("TEAM_CODE").strip()] = env("TEAM_NAME", "My workspace").strip()
     return out
