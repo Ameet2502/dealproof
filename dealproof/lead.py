@@ -148,6 +148,20 @@ Return JSON: {"startups": [{"name": "...", "does": "...", "source": 1, "quote": 
 Use only what the results say. Skip investors, lists and media sites. At most 10."""
 
 
+BEFORE = re.compile(rf"^(?:(?:{'|'.join(map(re.escape, [*CITIES, 'New Delhi', 'India', 'Indian']))}|fintech|edtech|healthtech|agritech|insurtech|legaltech|deeptech|consumer|saas|d2c|b2b|ai|startup|firm|platform)(?:[- ]based)?\b[\s,-]*)+", re.I)
+
+
+def from_headline(title):
+    """The startup in a clear funding headline, such as "Pune fintech Namedemo raises $2M". Blank when the headline isn't clear."""
+    from . import digest
+    for part in re.split(r"\s\|\s|:\s+[\"\u201c]", title):
+        got = digest.startup_from({"title": re.sub(r"\bhas (?=(?:raised|secured|bagged)\b)", "", part.strip(" \"\u201c\u201d")), "summary": "", "url": "", "source": ""})
+        name = BEFORE.sub("", re.sub(r",\s+(?:an?|the)\s.*$", "", got["name"])).strip(" ,") if got else ""
+        if len(name) > 2 and re.match(r"[A-Z0-9]", name):
+            return name
+    return ""
+
+
 def from_web(brief, llm, client=None):
     """Startups found on the web. Each one must be quoted from its source page."""
     import httpx
@@ -176,8 +190,24 @@ def from_web(brief, llm, client=None):
         if len(quote) < 13 or squash(quote) not in body or squash(name) not in squash(quote):  # not word for word, so copy the page's own line about it
             quote = next((x for x in [*sentences(r["text"]), r["title"]] if squash(name) in squash(x)), "")
         if quote:
-            out.append(tidy({"name": name, "about": quote[:400], "found_at": r["url"]}))
-    return out, results
+            out.append(_filed({"name": name, "about": quote[:400], "found_at": r["url"]}, brief))
+    have = {key_of(x["name"]) for x in out}
+    for r in results:  # the model sometimes skips a startup that a headline names outright
+        name = from_headline(r["title"])
+        if name and key_of(name) not in have:
+            have.add(key_of(name))
+            about = next((x for x in sentences(r["text"]) if squash(name) in squash(x)), r["title"])
+            out.append(_filed({"name": name, "about": about[:400], "found_at": r["url"]}, brief))
+    return out[:15], results
+
+
+def _filed(item, brief):
+    """On the sector map. When the page's line doesn't tell the sector, it goes under the one that was asked for."""
+    item = tidy(item)
+    if item["sector"] == "Other" and brief["sectors"]:
+        sector, _, sub = brief["sectors"][0].partition(" / ")
+        item |= {"sector": sector, "subsector": sub}
+    return item
 
 
 ANSWER = """You answer a venture analyst's business question from numbered web results.

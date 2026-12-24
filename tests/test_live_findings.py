@@ -54,6 +54,9 @@ def test_no_score_is_shown_when_little_is_known(monkeypatch):
     c.post("/login", data={"code": "live-findings-code-1"})
     one = c.get(f"/startups/{store.list_startups('Live findings')[0]['id']}").text
     assert "No score yet" in one and "of 100, number" not in one and "No score" in c.get("/queue").text
+    store.save_startups("Live findings", [{"name": "=Formulademo", "about": "x", "sector": "Fintech"}], "VC Daily")
+    sheet = c.get("/queue.csv").text
+    assert "'=Formulademo" in sheet and ",'," not in sheet, "a formula is made harmless and an empty cell stays empty"
 
 
 @pytest.mark.parametrize("line,claim", [("Yeardemo was founded in 2018 by Asha Rao and helps customers install solar pumps.", False), ("Yeardemo has 1,200 customers in Pune since 2018.", True)])
@@ -75,3 +78,21 @@ def test_removing_the_demo_leaves_nothing_behind():
     demo.remove(team)
     left = store.get_profile(team)
     assert left == {"sectors": ["AI"]} and not store.list_startups(team) and not store.list_deals(team)[1], "the starter list of public LPs is real, so it stays"
+
+
+@pytest.mark.parametrize("title,name", [
+    ("Bengaluru Fintech Spinnedemo Raises $2.8M Seed to Push Credit on UPI - Example Front", "Spinnedemo"),
+    ("Oolodemo, a Bengaluru-based fintech startup, raises $7M in seed funding. | Someone posted on the topic | LinkedIn", "Oolodemo"),
+    ("Bengaluru Fintech Curio Demo Secures $1.2M in Seed Funding Led by Sample Quotient | Example Story", "Curio Demo"),
+    ("Startups Example | Bengaluru-based fintech startup Prosdemo.io raises $4 million in seed funding | Facebook", "Prosdemo.io"),
+    ('Example Founders on Facebook: "Bengaluru-based fintech startup Spinnedemo has raised $2.8 million in a Seed round led by Sample Ventures"', "Spinnedemo"),
+    ("Mumbai AI startup raises $3 million seed", ""), ("Best Fintech Startups in Bangalore (2026) | Example", ""), ("Indian startups raise $300 million this week", ""), ("India Sample Ventures raises $50 million fund", "")])
+def test_startup_named_in_a_headline(title, name):
+    assert lead.from_headline(title) == name
+
+
+def test_web_finder_reads_headlines_the_model_skipped(monkeypatch):
+    pages = [{"title": "Pune fintech Skipdemo raises $2 million seed", "url": "https://a.example/1", "text": "Skipdemo plans to hire."}]
+    monkeypatch.setattr(market, "search", lambda q, client=None: pages)
+    found, _ = lead.from_web({"sectors": ["Fintech / Lending"], "cities": [], "stages": [], "text": "x"}, Model(), client=object())
+    assert [(f["name"], f["sector"], f["subsector"], f["about"]) for f in found] == [("Skipdemo", "Fintech", "Lending", "Skipdemo plans to hire.")]

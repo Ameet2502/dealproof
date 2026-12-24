@@ -207,9 +207,9 @@ def setup(app, page, team_of, rupees, model, links=None):
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["Rank", "Startup", "Sector", "Subsector", "Stage", "City", "Score", "Data known %", *[v[0] for v in rank.PARTS.values()], "Status", "Why review", "Source"])
-        safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" else v  # stops spreadsheet formulas
+        safe = lambda v: "'" + v if isinstance(v, str) and v.startswith(tuple("=+-@\t\r")) else v  # stops spreadsheet formulas
         for i, r in enumerate(rows, 1):
-            w.writerow([safe(x) for x in [i, r["name"], r["sector"], r["subsector"], r.get("stage", ""), r.get("city", ""), r["rating"]["total"], r["rating"]["known"],
+            w.writerow([safe(x) for x in [i, r["name"], r["sector"], r["subsector"], r.get("stage", ""), r.get("city", ""), r["rating"]["total"] if r["rating"]["sure"] else "", r["rating"]["known"],
                                           *[p["score"] if p["score"] is not None else "" for p in r["rating"]["parts"].values()], r["status"], "; ".join(t for _, t in r["rating"]["review"]), r["source"]]])
         return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="review-queue.csv"'})
 
