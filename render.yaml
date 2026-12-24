@@ -4,6 +4,7 @@ services:
     name: dealproof
     runtime: docker
     plan: free
+    region: singapore # the closest to India. Pick the same region for the database
     healthCheckPath: /health
     envVars:
       - {key: TEAMS, sync: false} # IIC:a-long-private-code
