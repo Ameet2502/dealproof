@@ -59,7 +59,8 @@ def test_no_score_is_shown_when_little_is_known(monkeypatch):
     assert "'=Formulademo" in sheet and ",'," not in sheet, "a formula is made harmless and an empty cell stays empty"
 
 
-@pytest.mark.parametrize("line,claim", [("Yeardemo was founded in 2018 by Asha Rao and helps customers install solar pumps.", False), ("Yeardemo has 1,200 customers in Pune since 2018.", True)])
+@pytest.mark.parametrize("line,claim", [("Yeardemo was founded in 2018 by Asha Rao and helps customers install solar pumps.", False), ("Yeardemo has 1,200 customers in Pune since 2018.", True),
+    ("Letters: a customer can write to Yeardemo Finance, Level 2, Sample Tower, Gurugram, 122002.", False), ("In 2024 Yeardemo customers asked for more.", False), ("Yeardemo reported revenue of Rs 12 crore in FY2025.", True), ("Yeardemo serves over 40,000 farmers.", True)])
 def test_a_year_is_not_a_customer_figure(monkeypatch, line, claim):
     monkeypatch.setattr(market, "search", lambda q, client=None: [{"title": "Yeardemo solar loans", "url": "https://a.example/1", "text": line}])
     got = firstlook.take({"name": "Yeardemo", "about": "Loans for solar pumps", "founders": "Asha Rao"}, {}, client=object())
@@ -92,7 +93,7 @@ def test_startup_named_in_a_headline(title, name):
 
 
 def test_web_finder_reads_headlines_the_model_skipped(monkeypatch):
-    pages = [{"title": "Pune fintech Skipdemo raises $2 million seed", "url": "https://a.example/1", "text": "Skipdemo plans to hire."}]
+    pages = [{"title": "Pune fintech Skipdemo raises $2 million seed", "url": "https://a.example/1", "text": "# Skipdemo plans to hire."}]
     monkeypatch.setattr(market, "search", lambda q, client=None: pages)
     found, _ = lead.from_web({"sectors": ["Fintech / Lending"], "cities": [], "stages": [], "text": "x"}, Model(), client=object())
     assert [(f["name"], f["sector"], f["subsector"], f["about"]) for f in found] == [("Skipdemo", "Fintech", "Lending", "Skipdemo plans to hire.")]

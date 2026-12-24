@@ -190,14 +190,14 @@ def from_web(brief, llm, client=None):
         if len(quote) < 13 or squash(quote) not in body or squash(name) not in squash(quote):  # not word for word, so copy the page's own line about it
             quote = next((x for x in [*sentences(r["text"]), r["title"]] if squash(name) in squash(x)), "")
         if quote:
-            out.append(_filed({"name": name, "about": quote[:400], "found_at": r["url"]}, brief))
+            out.append(_filed({"name": name, "about": quote.lstrip("# ")[:400], "found_at": r["url"]}, brief))
     have = {key_of(x["name"]) for x in out}
     for r in results:  # the model sometimes skips a startup that a headline names outright
         name = from_headline(r["title"])
         if name and key_of(name) not in have:
             have.add(key_of(name))
             about = next((x for x in sentences(r["text"]) if squash(name) in squash(x)), r["title"])
-            out.append(_filed({"name": name, "about": about[:400], "found_at": r["url"]}, brief))
+            out.append(_filed({"name": name, "about": about.lstrip("# ")[:400], "found_at": r["url"]}, brief))
     return out[:15], results
 
 
