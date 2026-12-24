@@ -6,13 +6,18 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - {key: TEAMS, sync: false}
+      - {key: TEAMS, sync: false} # IIC:a-long-private-code
       - {key: DATABASE_URL, sync: false}
       - {key: SECRET_KEY, generateValue: true}
       - {key: SECURE_COOKIES, value: "1"}
       - {key: WORKERS, value: "1"}
+      - {key: BEHIND_PROXY, value: "1"} # count wrong codes per visitor, not per host
+      - {key: FOCUS_SECTORS, value: "AI, Fintech, Consumer, Education and law / Law"} # what to look for until Fund settings says otherwise
+      - {key: IDLE_SECONDS, value: "600"} # lets a free database rest between visits. New decks still start at once
+      - {key: STORAGE_MB, value: "700"} # stop taking files before a 1 GB database is full
       - {key: LLM_BASE_URL, sync: false}
       - {key: LLM_MODEL, sync: false}
       - {key: LLM_API_KEY, sync: false}
+      - {key: VC_MAIL_RELAY, sync: false} # leave empty until founders may be emailed from here
       - {key: TAVILY_API_KEY, sync: false}
       - {key: EXA_API_KEY, sync: false}

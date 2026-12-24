@@ -1,0 +1,21 @@
+"""A third set, written after more fixes. Its first run got 22 of 27 right and accused no honest company."""
+CASES = [
+("Ceramics","Mitti",["Studio pottery online","Last year (FY26) we sold goods worth Rs 1.9 Cr","Turnover has gone from 88 lakhs (FY25) to 1.9 crores (FY26)","We are bootstrapped and carry no debt","Repeat rate 41%"],
+ ["Mitti Crafts Private Limited\nSTATEMENT OF PROFIT & LOSS\n(Amounts in Rs. '000)\n                         Notes   Year ended      Year ended\n                                 31 March 2026   31 March 2025\nRevenue from operations    14     19,020          8,795\nNet loss for the year             (900)          (400)","Mitti Crafts Private Limited\nBALANCE SHEET (Amounts in Rs. '000)\n                         31 March 2026   31 March 2025\nLong term borrowings              -              -\nShort term borrowings             -              -"],
+ {"revenue FY2026":"supported","revenue FY2025":"supported","no_debt":"supported"}),
+("Tractors","Haldhar",["Tractor rentals","FY26 topline: 14 Cr","Order book of Rs 30 Cr","Serving 2,600 paying farmers","Promoters hold 88%"],
+ ["Haldhar Agri Rentals Private Limited\nProfit and loss account for the year ended March 31, 2026 (Rs. in lacs)\nParticulars 2025-26 2024-25\nIncome from operations 742.10 512.00\nOther income 12.00 3.00","Haldhar Agri Rentals Private Limited\nFarmers billed in the last quarter: 1,020\nPaying farmers under contract: 1,044","Haldhar Agri Rentals Private Limited\nShareholding pattern\nPromoter and promoter group 66.50%\nPublic and others 33.50%"],
+ {"revenue FY2026":"contradicted","customers":"contradicted","founder_shareholding":"contradicted"}),
+("SaaS UK","Pagewell",["Accessibility checks for councils","£640k revenue last year (FY25)","We have no bank loans","Growth: 2x"],
+ ["Pagewell Ltd\nUnaudited profit and loss account for the year ended 30 June 2025\n                2025      2024\n                £         £\nTurnover        641,220   318,000\nOperating loss  (20,100)  (90,000)","Pagewell Ltd\nBalance sheet at 30 June 2025\n                2025      2024\n                £         £\nCash at bank    120,000   30,000\nBank loans      25,000    50,000"],
+ {"revenue FY2025":"supported","no_debt":"contradicted","growth":"supported"}),
+("Lender","Paisa Setu",["We lend to kirana stores","AUM Rs 90 Cr","Revenue Rs 11 Cr FY26","No litigation","Debt to equity 3x"],
+ ["Paisa Setu Finance Private Limited\n(Rs in crore)\nParticulars FY26 FY25\nTotal revenue from operations 11.04 5.20\nBorrowings 68.00 30.00"],
+ {"revenue FY2026":"supported","no_debt":None,"no_litigation":"-"}),
+("Hardware","Vayu Meters",["Air quality meters","Rs 2.2 Cr sales in FY26 and Rs 1.6 Cr in FY25","37% growth","9 lakh in monthly burn","Company incorporated 2019","18 full time employees"],
+ ["CIN: U33112KA2021PTC145678\nVayu Meters Private Limited\n(in Rs lakhs)\nParticulars FY26 FY25\nRevenue from operations 221.00 161.00","Vayu Meters Private Limited\nPayroll headcount: 17"],
+ {"revenue FY2026":"supported","revenue FY2025":"supported","growth":"supported","incorporated":"contradicted","employees":"supported"}),
+("Edtech","Akshar",["Phonics app","Revenue: FY25 3.1 Cr, FY26 7.7 Cr","1.2 lakh paid subscribers","Never had any debt"],
+ ["Akshar Learning Private Limited\n(₹ lakhs)\nParticulars 31 Mar 2026 31 Mar 2025\nRevenue from operations 402.0 309.0\nVenture debt 100.0 -","Akshar Learning Private Limited\nActive paid subscribers: 1,18,400"],
+ {"revenue FY2025":"supported","revenue FY2026":"contradicted","no_debt":"contradicted","customers":"supported"}),
+]

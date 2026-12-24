@@ -4,7 +4,7 @@
 
 **[Open the live page](https://ameet2502.github.io/dealproof/live/)**, [the demo with invented companies](https://ameet2502.github.io/dealproof/), [how to run it](docs/OPERATIONS.md) and [security](SECURITY.md).
 
-A team of agents for venture capital in India. Every day it finds startups in your sectors, researches them, scores them and mails you the best ones with the founders, the round and any public accounts or deck. It also checks decks, drafts emails, watches your portfolio and finds investors for your own fund.
+A team of agents for venture capital. Every day it finds startups in your sectors, anywhere in the world or only in the places you choose, researches them, scores them and mails you the best ones with the founders, the round and any public accounts or deck. It also checks decks, drafts emails, watches your portfolio and finds investors for your own fund.
 
 It runs on your own accounts and keys, with any AI model. Every decision and every email to a founder or investor waits for a person. DealProof is a working name.
 
@@ -13,7 +13,8 @@ It runs on your own accounts and keys, with any AI model. Every decision and eve
 1. **Find.** Reads startup news, searches the web for each sector and, if you connect it, asks Tracxn.
 2. **Research.** Looks up founders, reported revenue or loss, and a public deck. When nothing is public, it says so.
 3. **Rank.** Scores seven things: fundamentals, balance sheet, market trend, competition, the ask, fit with you, and evidence.
-4. **Mail.** Sends you new startups, VC and market news, and VC openings. Nothing is repeated.
+4. **Follow the investors.** Records who invested in each round and which VC raised a new fund.
+5. **Mail.** Sends you new startups, who invested, new VC funds, market news and VC openings. Nothing is repeated.
 
 You then open the review queue and shortlist or pass. A pitch deck is never needed. If you have one, upload it for a deeper check.
 
@@ -82,6 +83,7 @@ The AI only finds and words things. Code checks that every quote is really in th
 - **On a server:** put `DB_PASSWORD` and `SECRET_KEY` in `.env`, then run `docker compose up -d --scale worker=4`. Put it behind HTTPS and set `SECURE_COOKIES=1`.
 - **On Render:** create a Blueprint from this repository. Use a Supabase or Neon database, because Render deletes a free database after 30 days.
 - **Share one memory:** give the daily email the same `DATABASE_URL` and `SECRET_KEY` as the app, and set the `DIGEST_TEAM` variable to your team's name. The startups it finds then appear in your queue.
+- **Share without a code:** **Fund settings**, **Share links** gives one link for guests, who can only read, and one for your team. Changing the team's code switches both off.
 - **More teams:** `TEAMS=Fund A:code-a,Fund B:code-b`. Teams can't see each other's data.
 - **From other software:** `POST /api/deals` with a `deck` file, then `GET /api/deals/ID`. Send `Authorization: Bearer YOUR-CODE`.
 - **Another country:** add a file next to `dealproof/packs/india.py`.

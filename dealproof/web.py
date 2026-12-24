@@ -1,21 +1,30 @@
 """The website and the API."""
+import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import re
 import secrets
+import threading
 import time
+from base64 import urlsafe_b64encode
 from contextlib import asynccontextmanager
 from datetime import date
+from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+import httpx
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, desk, fund, ingest, llm, market, packs, returns, store, worker
+from . import backup, bridge, config, desk, fund, ingest, llm, market, packs, returns, sourcing, store, worker
 
 HERE = Path(__file__).parent
 TEAMS = config.teams()
@@ -35,6 +44,68 @@ async def lifespan(app):
 
 
 app = FastAPI(title="DealProof", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+
+class Gate:
+    """Turns away oversized uploads, and anyone not signed in, before the file is taken in. Also keeps the activity log."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] == "/login":
+            return await self.app(scope, receive, send)
+        headers, limit = {k: v for k, v in scope["headers"]}, (config.MAX_DEAL_MB + 1) * 1024 * 1024
+        api, team = scope["path"].startswith("/api/"), scope.get("session", {}).get("team")
+        if not api and team not in TEAMS.values():
+            return await RedirectResponse("/login", 303)(scope, receive, send)
+        if api:
+            try:
+                team_of(Request(scope))
+            except HTTPException as exc:
+                return await JSONResponse({"detail": exc.detail}, exc.status_code)(scope, receive, send)
+        too_big = JSONResponse({"detail": f"Send at most {config.MAX_DEAL_MB} MB at a time."}, 413)
+        size = headers.get(b"content-length", b"0")
+        if not size.isdigit() or int(size) > limit:
+            return await too_big(scope, receive, send)
+        got, status = 0, [0]
+
+        async def counted():
+            nonlocal got
+            message = await receive()
+            got += len(message.get("body", b""))
+            if got > limit:
+                raise HTTPException(413, f"Send at most {config.MAX_DEAL_MB} MB at a time.")
+            return message
+
+        async def watch(message):
+            if message["type"] == "http.response.start":
+                status[0] = message["status"]
+            await send(message)
+        who = scope.get("session", {}).get("who") or "Team"
+        await self.app(scope, counted, watch)
+        if team and status[0] in (200, 303):
+            await run_in_threadpool(note_down, team, who, scope["path"])
+
+
+def note_down(team, who, path):
+    what, link = next(((text, "/" + "/".join(path.split("/")[1:3]) if "{" in shape else "") for shape, text in ACTIONS if re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", shape), path)), ("Changed " + path[:80], ""))
+    try:
+        if link and "Deleted" not in what:
+            kind, key = link.strip("/").split("/")
+            name = store.name_of(team, kind, key)
+            what = f"{what}: {name}" if name else what
+        store.record(team, who, what, "" if "eleted" in what or not link.startswith(("/deals", "/startups")) else link)
+    except Exception:
+        logging.getLogger("dealproof").exception("activity log")
+
+
+ACTIONS = [("/deals", "Uploaded a deck"), ("/deals/{id}/evidence", "Added evidence to a deal"), ("/deals/{id}/decision", "Changed the decision on a deal"), ("/deals/{id}/delete", "Deleted a deal"),
+           ("/deals/{id}/holding", "Changed an investment"), ("/deals/{id}/update", "Added a company update"), ("/startups/{id}/review", "Reviewed a startup"), ("/startups/{id}/remove", "Deleted a startup"),
+           ("/startups/{id}/founder", "Ran a founder check"), ("/founder-checks/{id}/delete", "Deleted a founder check"), ("/outreach-switch", "Switched sending on or off"), ("/outreach/draft", "Wrote an email draft"), ("/outreach/{id}", "Changed or sent an email draft"),
+           ("/vcdaily", "Brought in the list from VC Daily"), ("/startups/{id}/look", "Took a first look at a startup"), ("/lps", "Changed the investor list"), ("/import", "Imported a list of startups"), ("/fund", "Changed the fund settings"), ("/fund/learn", "Updated scoring from past decisions"), ("/flow", "Ran the full workflow"), ("/demo", "Turned the demo data on or off"),
+           ("/digest", "Sent the daily email"), ("/tracxn/connect", "Started connecting Tracxn"), ("/tracxn/disconnect", "Disconnected Tracxn"), ("/agents/check", "Tested the agents"), ("/ask/web", "Searched the web"), ("/ask/watch", "Saved a search"),
+           ("/scout", "Changed the scout's brief"), ("/scout/{id}", "Marked a lead"), ("/logout", "Signed out")]
+app.add_middleware(Gate)  # added first, so it runs after the session is read
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, same_site="strict", https_only=config.SECURE_COOKIES, max_age=7 * 86400)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 view = Jinja2Templates(directory=HERE / "templates")
@@ -54,7 +125,7 @@ async def safety(request, call_next):
         if origin and origin != "null" and urlparse(origin).netloc != request.headers.get("host"):
             return JSONResponse({"detail": "Cross-site request refused"}, 403)
     response = await call_next(request)
-    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
+    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow",
                              "Content-Security-Policy": "default-src 'self'; form-action 'self'; base-uri 'none'; style-src 'self'; script-src 'self'; frame-ancestors 'none'"})
     return response
 
@@ -68,13 +139,32 @@ def match_code(given):
 
 
 def slow_down(request):
-    """At most 10 wrong codes per address in 10 minutes."""
+    """At most 10 wrong codes per address in 10 minutes. Codes are long, so guessing from many addresses doesn't help either."""
     who = request.client.host if request.client else "?"
+    if config.BEHIND_PROXY:  # otherwise everyone shares the host's own address, and one person's mistakes lock out all
+        who = (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for", "").split(",")[0]).strip()[:60] or who
+    if len(_failures) > 5000:
+        for k in [k for k, v in list(_failures.items()) if not v or v[-1] < time.time() - 600]:
+            _failures.pop(k, None)
     recent = [t for t in _failures.get(who, []) if t > time.time() - 600]
     _failures[who] = recent
     if len(recent) >= 10:
         raise HTTPException(429, "Too many wrong codes. Wait 10 minutes.")
     return recent
+
+
+def share_code(kind, code):
+    """The secret part of a share link. It changes when the team's sign-in code changes, which switches old links off."""
+    return urlsafe_b64encode(hmac.new(config.SECRET_KEY.encode(), f"share:{kind}:{code}".encode(), hashlib.sha256).digest())[:32].decode()
+
+
+def share_links(request, team):
+    https = config.SECURE_COOKIES or request.url.scheme == "https"
+    home = f"{'https' if https else 'http'}://{request.headers.get('host', '')}/open/"
+    return next(({kind: home + share_code(kind, code) for kind in ("look", "work")} | {"vcdaily": bridge.code(home.removesuffix("/open/"), share_code("vcdaily", code))} for code, name in TEAMS.items() if name == team), None)
+
+
+LOOK = ("/queue", "/startups/", "/deals")  # what a "look only" link opens, besides the dashboard
 
 
 class NeedLogin(Exception):
@@ -89,6 +179,11 @@ async def _login(request, exc):
 def team_of(request):
     if request.url.path.startswith("/api/"):
         recent = slow_down(request)
+        if request.url.path in ("/api/look", "/api/looks"):  # VC Daily's own key opens these two and nothing else
+            given = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+            for code, name in TEAMS.items():
+                if secrets.compare_digest(share_code("vcdaily", code).encode(), given.encode()):
+                    return name
         team = match_code(request.headers.get("authorization", "").removeprefix("Bearer ").strip())
         if not team:
             recent.append(time.time())
@@ -97,15 +192,33 @@ def team_of(request):
     team = request.session.get("team")
     if team not in TEAMS.values():
         raise NeedLogin
+    if request.session.get("look"):
+        if request.method not in ("GET", "HEAD"):
+            raise HTTPException(403, "This link is for looking only, so nothing was changed.")
+        if request.url.path != "/" and not request.url.path.startswith(LOOK):
+            raise HTTPException(403, "This page is for the team only.")
     return team
 
 
 def page(request, name, status=200, **data):
-    return view.TemplateResponse(request, name, data | {"team": request.session.get("team")}, status_code=status)
+    return view.TemplateResponse(request, name, data | {"team": request.session.get("team"), "look": bool(request.session.get("look"))}, status_code=status)
+
+
+UPLOADS = asyncio.Semaphore(1)  # files are held in memory while they are saved, so one upload at a time does that
+
+
+def one_upload_at_a_time(page_function):
+    @wraps(page_function)
+    async def inner(*a, **k):
+        async with UPLOADS:
+            return await page_function(*a, **k)
+    return inner
 
 
 async def take(uploads, role, official=False):
     out = []
+    if config.STORAGE_MB and any(u.filename for u in uploads or []) and await run_in_threadpool(store.stored_mb) >= config.STORAGE_MB:
+        raise ingest.Unreadable("The storage is full. Download a backup, then delete old deals to make room.")
     for u in uploads or []:
         if not u.filename:
             continue
@@ -139,8 +252,43 @@ FIELDS = [key for site in PACK.LOOKUPS for key, _, _ in site["fields"]]
 
 
 @app.get("/health")
-def health():
-    return {"ok": True}
+def health(deep: int = 0):
+    """The host calls this every few seconds, so it stays light. /health?deep=1 also asks the database."""
+    slowest = max((time.monotonic() - t for t in worker.alive.values()), default=None)
+    limit = 15 * 60 + config.IDLE_SECONDS
+    out = {"ok": not config.WORKERS or slowest is None or slowest < limit}
+    if deep:
+        try:
+            out["database"] = store.ping()
+            n, minutes = store.waiting()
+            out |= {"waiting": n, "oldest_minutes": minutes, "worker": out["ok"]}
+            out["ok"] = out["ok"] and out["database"] and minutes < 60
+        except Exception:
+            logging.getLogger("dealproof").exception("health")
+            out |= {"ok": False, "database": False}
+    return JSONResponse(out, 200 if out["ok"] else 503)
+
+
+_one_backup = threading.Lock()
+
+
+@app.get("/backup.zip")
+def download_backup(request: Request):
+    """Everything the team has stored, in one file. Built on disk, so it needs little memory."""
+    team = team_of(request)
+    if not _one_backup.acquire(blocking=False):
+        raise HTTPException(429, "A backup is already being made. Try again in a minute.")
+    try:
+        path = backup.make(team)
+        store.record(team, request.session.get("who") or "Team", "Downloaded a full backup")
+    finally:
+        _one_backup.release()
+    return FileResponse(path, filename=f"dealproof-backup-{date.today()}.zip", media_type="application/zip", background=BackgroundTask(path.unlink, missing_ok=True))
+
+
+@app.get("/activity", response_class=HTMLResponse)
+def activity(request: Request):
+    return page(request, "activity.html", events=store.list_events(team_of(request)))
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -149,15 +297,36 @@ def login_page(request: Request):
 
 
 @app.post("/login")
-def login(request: Request, code: str = Form("")):
+def login(request: Request, code: str = Form(""), who: str = Form("")):
     recent = slow_down(request)
     team = match_code(code.strip())
     if not team:
         recent.append(time.time())
         return page(request, "login.html", 401, error="That code isn't right. Check it and try again.")
     request.session.clear()
-    request.session["team"] = team
+    request.session["team"], request.session["who"] = team, " ".join(who.split())[:60] or "Team"
+    store.record(team, request.session["who"], "Signed in")
     return RedirectResponse("/", 303)
+
+
+@app.get("/open/{token}", response_class=HTMLResponse)
+def open_link(request: Request, token: str):
+    """A share link: one click, no code to type. The page then moves on by itself, as strict cookies need a step inside the site."""
+    recent, found = slow_down(request), None
+    for code, name in TEAMS.items():
+        for kind in ("look", "work"):
+            if secrets.compare_digest(share_code(kind, code).encode(), token.encode()):
+                found = (name, kind)
+    if not found:
+        recent.append(time.time())
+        return page(request, "login.html", 403, error="This link doesn't work any more. Ask the team for the new one.")
+    request.session.clear()
+    request.session["team"] = found[0]
+    if found[1] == "look":
+        request.session["look"] = 1
+    request.session["who"] = "Guest link" if found[1] == "look" else "Team link"
+    store.record(found[0], request.session["who"], "Opened the site")
+    return page(request, "open.html")
 
 
 @app.post("/logout")
@@ -175,6 +344,7 @@ def deals_page(request: Request, p: int = 1, q: str = ""):
 
 
 @app.post("/deals")
+@one_upload_at_a_time
 async def create(request: Request, name: str = Form(""), deck: list[UploadFile] = File(...),
                  documents: list[UploadFile] = File(None), official: list[UploadFile] = File(None)):
     team = team_of(request)
@@ -187,9 +357,9 @@ async def create(request: Request, name: str = Form(""), deck: list[UploadFile] 
             if docs:
                 raise ingest.Unreadable("Add supporting documents to one deal at a time. For several decks, upload the decks alone.")
             for d in decks:
-                store.add_deal(team, Path(d["name"]).stem, [d])
+                await run_in_threadpool(store.add_deal, team, Path(d["name"]).stem, [d])
             return RedirectResponse("/deals", 303)
-        deal_id = store.add_deal(team, name.strip() or Path(decks[0]["name"]).stem, decks + docs)
+        deal_id = await run_in_threadpool(store.add_deal, team, name.strip() or Path(decks[0]["name"]).stem, decks + docs)
         return RedirectResponse(f"/deals/{deal_id}", 303)
     except ingest.Unreadable as exc:
         deals, total = store.list_deals(team)
@@ -216,6 +386,7 @@ def show(request: Request, deal_id: str):
 
 
 @app.post("/deals/{deal_id}/evidence")
+@one_upload_at_a_time
 async def evidence(request: Request, deal_id: str, documents: list[UploadFile] = File(None), official: list[UploadFile] = File(None),
                    termsheet: list[UploadFile] = File(None)):
     deal, report, files = load(request, deal_id)
@@ -225,7 +396,7 @@ async def evidence(request: Request, deal_id: str, documents: list[UploadFile] =
         new = await take(documents, "document") + await take(official, "document", True) + await take(termsheet, "termsheet")
     except ingest.Unreadable as exc:
         return page(request, "deal.html", 400, deal=deal, r=report, files=files, lookups=lookups, sites=PACK.LOOKUPS, waiting=False, error=str(exc), given={}, search_on=market.enabled(), own={"money": None, "updates": []})
-    store.add_to_deal(team_of(request), deal_id, new, lookups)
+    await run_in_threadpool(store.add_to_deal, team_of(request), deal_id, new, lookups)
     return RedirectResponse(f"/deals/{deal_id}", 303)
 
 
@@ -337,6 +508,7 @@ def scout_mark(request: Request, lead_id: str, status: str = Form(...)):
 
 # ------------------------------------------------------------------- API
 @app.post("/api/deals")
+@one_upload_at_a_time
 async def api_create(request: Request, name: str = Form(""), deck: UploadFile = File(...), documents: list[UploadFile] = File(None),
                      official: list[UploadFile] = File(None), lookups: str = Form("{}")):
     team = team_of(request)
@@ -346,7 +518,41 @@ async def api_create(request: Request, name: str = Form(""), deck: UploadFile = 
         files = await take([deck], "deck") + await take(documents, "document") + await take(official, "document", True)
     except (ValueError, AttributeError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"id": store.add_deal(team, name.strip() or Path(deck.filename or "deck").stem, files, extra), "status": "queued"}
+    return {"id": await run_in_threadpool(store.add_deal, team, name.strip() or Path(deck.filename or "deck").stem, files, extra), "status": "queued"}
+
+
+def tell(team, startup):
+    wrote, decisions, headlines = store.progress(team)
+    return bridge.answer(startup, wrote, decisions, headlines.get(startup.get("deal_id"), ""))
+
+
+@app.post("/api/look")
+def api_look(request: Request, startup: dict = Body(...)):
+    """VC Daily asks about one startup and gets the verdict in the same answer."""
+    team, item = team_of(request), bridge.tidy(startup)
+    if not item.get("name"):
+        raise HTTPException(400, "Send the startup's name.")
+    store.save_startups(team, [item], bridge.SOURCE)
+    key = sourcing.key_of(item["name"])
+    row = next(s for s in store.list_startups(team) if sourcing.key_of(s["name"]) == key)
+    if not market.enabled():
+        raise HTTPException(503, "DealProof has no web search key yet.")
+    try:
+        bridge.look(team, row["id"], again=bool(startup.get("again")))
+    except bridge.Busy as exc:
+        raise HTTPException(429, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "The search service didn't answer. Try again in a few minutes.") from exc
+    return tell(team, store.get_startup(team, row["id"])) | {"id": row["id"]}
+
+
+@app.get("/api/looks")
+def api_looks(request: Request):
+    """Where every startup stands, for VC Daily's morning run."""
+    team = team_of(request)
+    wrote, decisions, headlines = store.progress(team)
+    rows = [bridge.answer(s, wrote, decisions, headlines.get(s.get("deal_id"), "")) for s in store.list_startups(team) if not s["demo"]]
+    return {"startups": [{k: r[k] for k in ("name", "stage", "view", "why", "at")} for r in rows if r["view"]][:500]}
 
 
 @app.get("/api/deals/{deal_id}")
@@ -355,7 +561,10 @@ def api_get(request: Request, deal_id: str):
     return {"id": deal.id, "name": deal.name, "status": deal.status, "stage": deal.stage, "error": deal.error, "report": report if deal.status == "done" else None}
 
 
-desk.setup(app, page, team_of, rupees, MODEL)
+for _code, _name in TEAMS.items():
+    if len(_code) < 12:
+        logging.getLogger("dealproof").warning("The sign-in code of team %s is short. Use at least 12 characters that nobody can guess.", _name)
+desk.setup(app, page, team_of, rupees, MODEL, share_links)
 
 
 def main():

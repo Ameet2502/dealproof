@@ -5,7 +5,8 @@ from datetime import date
 from ..schema import INDEPENDENT, Flag
 
 NAME = "India"
-SYMBOL = {"INR": "₹", "USD": "$"}
+CURRENCY = "INR"
+SYMBOL = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
 
 _SCALE = {
     "crore": 1e7, "crores": 1e7, "cr": 1e7, "crs": 1e7,
@@ -15,7 +16,7 @@ _SCALE = {
 }
 _INDIAN = {"crore", "crores", "cr", "crs", "lakh", "lakhs", "lac", "lacs"}
 MONEY = re.compile(
-    r"(?P<cur>₹|Rs\.?|INR|US\$|USD|\$)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*"
+    r"(?P<cur>[₹€£]|(?<![A-Za-z])(?:Rs\.?|INR|US\$|USD|EUR|GBP)|\$)?\s*(?P<num>\d[\d,]*(?:\.\d+)?)\s*"
     r"(?P<scale>crores?|crs?|lakhs?|lacs?|million|billion|thousand|mn|bn|[LMKB])?(?![A-Za-z0-9])", re.I)
 
 
@@ -26,7 +27,7 @@ def find_money(text):
         cur, scale = (m["cur"] or "").upper(), (m["scale"] or "").lower()
         if not cur and scale not in _INDIAN:
             continue  # a bare number is not money
-        currency = "USD" if "$" in cur or cur == "USD" else "INR"
+        currency = "USD" if "$" in cur or cur == "USD" else "EUR" if cur in ("€", "EUR") else "GBP" if cur in ("£", "GBP") else "INR"
         value = float(m["num"].replace(",", "")) * _SCALE.get(scale, 1)
         out.append((value, currency, m.group(0).strip(), m.start()))
     return out
@@ -48,14 +49,15 @@ def money(value, currency="INR"):
 PERIOD = re.compile(
     r"\bFY\s*'?(?P<a>20\d\d|\d\d)(?:\s*[-/–]\s*'?(?P<b>20\d\d|\d\d))?\b"
     r"|\b(?P<c>20\d\d)\s*[-–]\s*(?P<d>\d\d)\b"
-    r"|31(?:st)?[\s./-]*(?:March|Mar|03)[\s,./-]*(?P<e>20\d\d)", re.I)
+    r"|31(?:st)?[\s./-]*(?:March|Mar|03)[\s,./-]*(?P<e>20\d\d)"
+    r"|\b(?:March|Mar)\.?\s+31(?:st)?\s*,?\s*(?P<f>20\d\d)", re.I)
 
 
 def find_periods(text):
     """Financial years as FY2025 (the year that ends in March 2025), with positions."""
     out = []
     for m in PERIOD.finditer(text):
-        end = m["b"] or m["a"] or m["d"] or m["e"]
+        end = m["b"] or m["a"] or m["d"] or m["e"] or m["f"]
         if m["d"] and (int(m["d"]) != (int(m["c"]) + 1) % 100):
             continue
         year = int(end)
@@ -118,6 +120,14 @@ DOCUMENTS = [
     ("gst_returns", "GST returns for the last 12 months", ("gst_monthly_sales",)),
     ("ip_assignment", "Signed IP assignment from every founder", ("ip_assigned",)),
 ]
+
+ASK = {
+    "founder_shareholding": "Ask for the latest annual return (form MGT-7).", "employees": "Check the EPFO site or ask for the payroll register.",
+    "funding_raised": "Ask for the share allotment filings (form PAS-3) or the shareholder register.",
+    "no_debt": "Check open charges on the MCA site.", "no_litigation": "Search the registered name on eCourts.",
+    "arr": "Ask for GST returns and a customer billing list.", "growth_month": "This is monthly growth, which yearly accounts can't show. Ask for monthly GST returns.",
+    "loan_place": "registry",
+}
 
 # States that share a land border with India. Investors from these need government approval.
 LAND_BORDER = ("china", "hong kong", "bangladesh", "pakistan", "bhutan", "nepal", "myanmar", "afghanistan")

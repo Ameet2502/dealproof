@@ -21,7 +21,7 @@ jobs:
       - run: pip install --require-hashes -r requirements.lock
       - run: python -m pytest -q tests
       - name: The Google Sheet version
-        run: node tests/apps_script_test.js
+        run: node tests/apps_script_test.js && node tests/mailer_test.js
       - name: Every agent on its demo case
         run: python -m dealproof.doctor
         env: {PYTHONUTF8: "1"}

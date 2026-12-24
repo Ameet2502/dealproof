@@ -17,6 +17,7 @@ class Page(BaseModel):
     text: str
     role: str = "deck"      # deck | document
     trust: str = FOUNDER
+    picture: bool = False  # read by text recognition
 
 
 class Claim(BaseModel):
@@ -24,6 +25,7 @@ class Claim(BaseModel):
     quote: str
     file: str
     page: int
+    picture: bool = False
     value: float | None = None
     unit: str = "text"      # money | count | percent | months | year | bool | text
     currency: str | None = None
@@ -39,6 +41,7 @@ class Fact(BaseModel):
     text: str | None = None
     period: str | None = None
     currency: str | None = None
+    basis: str | None = None  # "standalone" or "consolidated" accounts, when the page says so
     source: str
     page: int | None = None
     trust: str = FOUNDER

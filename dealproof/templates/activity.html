@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Activity, DealProof{% endblock %}
+{% block body %}
+<h1>Activity</h1><p>The last 200 changes and sign-ins, newest first. Times are in UTC.</p>
+{% if events %}<div class="scroll"><table><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>
+{% for e in events %}<tr><td>{{ e.at.strftime("%d %b %Y, %H:%M") }}</td><td>{{ e.who }}</td><td>{% if e.link %}<a href="{{ e.link }}">{{ e.what }}</a>{% else %}{{ e.what }}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Nothing yet.</p>{% endif %}
+{% endblock %}

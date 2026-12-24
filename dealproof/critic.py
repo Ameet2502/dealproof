@@ -32,7 +32,7 @@ def questions(claims, flags, missing):
         if c.status == CONTRADICTED:
             out.append({"priority": 1 if c.metric in CORE else 2, "ask": f"{label(c)}: {ASK.get(c.metric, 'why does the deck differ from the records')}?", "why": c.reason})
     for c in claims:
-        if c.status == NOT_PROVEN and c.metric != "other":
+        if c.status == NOT_PROVEN and c.metric != "other" and c.value != 0:
             out.append({"priority": 2 if c.metric in CORE else 3, "ask": f"{label(c)}: can you show proof of “{c.quote[:110]}”?", "why": c.reason})
     for doc in missing:
         out.append({"priority": 2, "ask": f"Please send: {doc}.", "why": "Not provided yet."})

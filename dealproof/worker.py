@@ -7,6 +7,7 @@ from . import config, digest, founders, llm, pipeline, scout, store
 from .ingest import Unreadable
 
 log = logging.getLogger("dealproof")
+alive = {}  # worker name: when it last went round, for the health page
 
 
 def work_once(name, model):
@@ -30,21 +31,23 @@ def work_once(name, model):
 def loop(model, stop):
     name, next_scout = store.worker_name(), 0.0
     while not stop.is_set():
+        alive[name] = time.monotonic()
         try:
             busy = work_once(name, model)
         except Exception:
             log.exception("queue problem")
             busy = False
         if not busy and time.monotonic() > next_scout:  # deals always come first
-            next_scout = time.monotonic() + 60
+            next_scout = time.monotonic() + max(60, config.IDLE_SECONDS)
             try:
                 scout.run_due(model)
                 store.purge_founder_checks(founders.KEEP_DAYS)
                 digest.run_due(model)
             except Exception:
                 log.exception("scout problem")
-        if not busy:
-            stop.wait(1.0)
+        if not busy and not stop.is_set():  # a new deal on this machine wakes the worker at once
+            store.work_waiting.wait(min(config.IDLE_SECONDS, max(next_scout - time.monotonic(), 1.0)))
+            store.work_waiting.clear()
 
 
 def start(count, stop=None):

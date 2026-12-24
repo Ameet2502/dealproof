@@ -224,7 +224,7 @@ def test_uses_the_full_article_in_a_feed():
     ("upGrad invests Rs 38 Cr in AI healthcare startup Lymph Labs", "", ("Lymph Labs", "upGrad", "Health software")),
     ("Blume Ventures leads $4 million seed round of Demoly", "", ("Demoly", "Blume Ventures", "")),
     ("Healthcare startup Zoomedo raises pre-seed round led by Utkarsh Classes founders", "The education group backed it. Education is its main business.", ("Zoomedo", "Utkarsh Classes", "Health software")),
-    ("Solar-financing platform Metafin raises Rs 150 Cr led by Lightrock", "Metafin provides financing solutions for rooftop solar panels and electric vehicles. It may add insurance.", ("Metafin", "Lightrock", "Lending")),
+    ("Solar-financing platform Payneer raises Rs 150 Cr led by Lanternrock", "Payneer provides financing solutions for rooftop solar panels and electric vehicles. It may add insurance.", ("Payneer", "Lanternrock", "Lending")),
     ("Deeptech\u2019s Gravity Check, Traya Nets \u20b9500 Cr & More", "", None),
     ("Karnataka invests Rs 500 crore in roads", "", None),
     ("Government invests Rs 90 Cr in chip startup Demochip", "", ("Demochip", "Government", "Semiconductors")),

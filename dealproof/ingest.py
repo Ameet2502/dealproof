@@ -1,37 +1,123 @@
 """Turn uploaded files into plain pages of text. Never executes anything in them."""
 import csv
 import io
+import re
+import shutil
+import subprocess
+import time
 from pathlib import PurePath
 
-from . import config
+from . import config, safe_read
 from .schema import Page
 
+_stop_at = [float("inf")]  # when to stop recognising text in pictures
 ALLOWED = {".pdf", ".pptx", ".docx", ".xlsx", ".csv", ".txt", ".md"}
+
+
+PICTURE = "\u200b"  # marks a page that was read from a picture
+HIDDEN = "\u200c"  # marks a slide that is hidden in the slide show
 
 
 class Unreadable(ValueError):
     pass
 
 
-def _pdf(data):
+def _cells(page):
+    """A slide often has big numbers side by side with labels under them. Reads such blocks column by column."""
+    rows = []
+    for line in page.extract_text_lines(return_chars=True) or []:
+        parts, last = [], None
+        for ch in line["chars"]:
+            if last is None or ch["x0"] - last["x1"] > 1.6 * max(ch["size"], 6):
+                parts.append([ch["x0"], ch["x1"], ""])
+            elif ch["x0"] - last["x1"] > 0.15 * ch["size"] and not parts[-1][2].endswith(" "):
+                parts[-1][2] += " "
+            parts[-1][1], parts[-1][2], last = ch["x1"], parts[-1][2] + ch["text"], ch
+        rows.append([p for p in parts if p[2].strip()])
+    out, i = [], 0
+    while i < len(rows):
+        block = [rows[i]]
+        while len(rows[i]) > 1 and i + len(block) < len(rows) and len(rows[i + len(block)]) == len(rows[i]) and \
+                all(a[0] < b[1] and b[0] < a[1] for a, b in zip(rows[i], rows[i + len(block)])):
+            block.append(rows[i + len(block)])
+        table = len(block) > 1 and re.search(r"[A-Za-z]{3}", block[0][0][2]) and sum(bool(re.match(r"\W*(?:Rs\.?|INR|₹|\$)?\s*\d", c[2].strip())) for r in block[1:] for c in r[1:]) >= len(block) - 1
+        if len(block) > 1 and not table:
+            out += [r[k][2].strip() for k in range(len(block[0])) for r in block]
+        else:
+            out += ["  ".join(c[2].strip() for c in r) for r in block]
+        i += len(block)
+    return "\n".join(out)
+
+
+def _seen(image):
+    """Text in a picture, when Tesseract is installed. Most decks exported from design tools are pictures."""
+    if not shutil.which("tesseract"):
+        return ""
+    if time.monotonic() > _stop_at[0]:
+        return ""
+    image.thumbnail((2600, 2600))
+    file = io.BytesIO()
+    image.convert("RGB").save(file, "PNG")
+    try:
+        got = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11"], input=file.getvalue(), capture_output=True, timeout=40)
+    except subprocess.TimeoutExpired:
+        return ""
+    lines = [x for x in got.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
+    return "\n".join(re.sub(r"(?<![\w.])[%~»](?=\s?\d)", "₹", x) for x in lines)  # the rupee sign is often read as a percent sign, which never stands before a number
+
+
+def _pdf(data, deck=False):
     import pdfplumber
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         if len(pdf.pages) > config.MAX_PAGES:
             raise Unreadable(f"more than {config.MAX_PAGES} pages")
-        return [(page.extract_text() or "") for page in pdf.pages]
+        out = []
+        for i, page in enumerate(pdf.pages):
+            text = (_cells(page) if deck else page.extract_text()) or ""
+            if len(text.strip()) < 15 and page.images and i < 40:
+                text = PICTURE + _seen(page.to_image(resolution=min(150, 72 * 2600 / max(page.width, page.height, 1))).original)
+            out.append(text)
+            page.close()  # gives its memory back
+        return out
 
 
 def _pptx(data):
+    from PIL import Image
     from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
     pages = []
-    for slide in Presentation(io.BytesIO(data)).slides:
-        lines = []
-        for shape in slide.shapes:
+
+    def walk(shapes):
+        for s in shapes:
+            if s.shape_type == MSO_SHAPE_TYPE.GROUP:
+                yield from walk(s.shapes)
+            else:
+                yield s
+
+    show = Presentation(io.BytesIO(data))
+    wide = 1920 / (show.slide_width or 1)
+    Image.MAX_IMAGE_PIXELS = 30_000_000  # twice this is refused
+    for slide in show.slides:
+        lines, pictures = [], []
+        for shape in walk(slide.shapes):
             if shape.has_text_frame:
                 lines += [p.text for p in shape.text_frame.paragraphs]
             if getattr(shape, "has_table", False) and shape.has_table:
                 lines += ["  ".join(c.text for c in r.cells) for r in shape.table.rows]
-        pages.append("\n".join(lines))
+            if hasattr(shape, "image"):
+                pictures.append(shape)
+        text = "\n".join(lines)
+        if len(text.strip()) < 15 and pictures and len(pages) < 40:  # an animated slide is many pictures laid over each other
+            sheet = Image.new("RGB", (1920, max(1, min(2600, round(show.slide_height * wide)))), "white")
+            for shape in pictures[:80]:
+                try:
+                    part = Image.open(io.BytesIO(shape.image.blob)).convert("RGBA")
+                    part = part.resize((max(1, min(3000, round(shape.width * wide))), max(1, min(3000, round(shape.height * wide)))))
+                    sheet.paste(part, (round(shape.left * wide), round(shape.top * wide)), part)
+                except (OSError, ValueError, TypeError, Image.DecompressionBombError):
+                    pass  # a drawing format that can't be opened
+            text += PICTURE + _seen(sheet)
+        pages.append(text + (HIDDEN if slide._element.get("show") == "0" else ""))
     return pages
 
 
@@ -60,6 +146,14 @@ def _csv(data):
     return ["\n".join("  ".join(row) for row in csv.reader(io.StringIO(text)))]
 
 
+def open_file(ext, data, deck=False, seconds=None):
+    """The text of each page, and a note when time ran out. Runs inside the limited process."""
+    begin = time.monotonic()
+    _stop_at[0] = begin + seconds if seconds else float("inf")
+    texts = _pdf(data, deck) if ext == ".pdf" else {".pptx": _pptx, ".docx": _docx, ".xlsx": _xlsx, ".csv": _csv}.get(ext, lambda d: [d.decode("utf-8", "replace")])(data)
+    return texts, "not every picture could be read in time" if time.monotonic() > _stop_at[0] else ""
+
+
 def read(filename, data, role="deck", trust="founder"):
     """Return (pages, warnings)."""
     ext = PurePath(filename).suffix.lower()
@@ -67,18 +161,24 @@ def read(filename, data, role="deck", trust="founder"):
         raise Unreadable(f"{filename}: this file type isn't supported")
     if len(data) > config.MAX_FILE_MB * 1024 * 1024:
         raise Unreadable(f"{filename}: larger than {config.MAX_FILE_MB} MB")
-    reader = {".pdf": _pdf, ".pptx": _pptx, ".docx": _docx, ".xlsx": _xlsx, ".csv": _csv}.get(
-        ext, lambda d: [d.decode("utf-8", "replace")])
     try:
-        texts = reader(data)
-    except Unreadable:
-        raise
+        texts, note = open_file(ext, data) if ext in safe_read.OPEN_HERE else safe_read.read(ext, data, role == "deck")
+    except ValueError as exc:
+        raise Unreadable(f"{filename}: {exc}") from exc
     except Exception as exc:
         raise Unreadable(f"{filename}: could not be opened ({type(exc).__name__})") from exc
-    pages, warnings = [], []
+    pages, warnings, read_by_eye, out_of_sight = [], [f"{filename}: {note}"] if note else [], [], []
     for number, text in enumerate(texts, 1):
-        text = text.replace("\x00", "")
+        text = text.replace("\x00", "")[:400_000]
+        seen, hidden, text = PICTURE in text, HIDDEN in text, text.replace(PICTURE, "").replace(HIDDEN, "")
+        read_by_eye += [number] if seen and len(text.strip()) >= 15 else []
+        out_of_sight += [number] if hidden else []
         if len(text.strip()) < 15:
             warnings.append(f"{filename}, page {number}: little or no readable text (possibly an image). Check it by eye.")
-        pages.append(Page(file=filename, number=number, text=text, role=role, trust=trust))
+        pages.append(Page(file=filename, number=number, text=text, role=role, trust=trust, picture=seen))
+    several = lambda ns: ("page " if len(ns) == 1 else "pages ") + ", ".join(map(str, ns))
+    if out_of_sight:
+        warnings.insert(0, f"{filename}: {several(out_of_sight)} hidden in the slide show, so an audience never sees {'it' if len(out_of_sight) == 1 else 'them'}.")
+    if read_by_eye:
+        warnings.append(f"{filename}: {several(read_by_eye)} made of pictures, so text recognition read the words. A ₹ sign can be misread as a digit, so check the figures by eye.")
     return pages, warnings

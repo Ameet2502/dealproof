@@ -83,6 +83,16 @@ def test_no_page_or_action_works_without_signing_in():
             assert r.headers.get("location", "/login").endswith("/login"), (method, path)
 
 
+def test_a_look_only_link_can_change_nothing_anywhere(alpha):
+    with TestClient(web.app) as c:
+        c.get("/open/" + web.share_code("look", "alpha-code"))
+        assert c.get("/").status_code == 200
+        for method, path in all_routes():
+            if method == "POST" and not path.startswith("/api/"):
+                r = c.post(re.sub(r"\{[^}]+\}", "0" * 32, path), follow_redirects=False)
+                assert r.status_code in (403, 422), (path, r.status_code)
+
+
 def test_one_fund_can_never_reach_another(alpha):
     beta = client("beta-code")
     sid, did = store.list_startups("Alpha")[0]["id"], store.list_deals("Alpha")[0][0].id
@@ -269,6 +279,7 @@ def test_an_email_can_only_go_out_once(monkeypatch):
     store.setup()
     cid = store.save_contact("Once", "founder", "Asha (Demo Co)", "asha@demo.example", person="Asha")
     store.save_profile("Once", demo.PROFILE)
+    outreach.switch("Once", True)
     store.add_draft("Once", cid, "Hello", "A short note.")
     did = store.list_drafts("Once")[0]["id"]
     out = []
@@ -288,7 +299,7 @@ def test_master_flow_keeps_going_when_an_agent_breaks(monkeypatch):
     store.save_startups("Flow", demo.startups(), "Demo", demo=True)
     monkeypatch.setattr(rank, "trends", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     steps = {s["agent"]: s["state"] for s in flow.run("Flow")["steps"]}
-    assert steps["Scorer"] == "failed" and len(steps) == 7 and steps["Portfolio monitor"] == "skipped"
+    assert steps["Scorer"] == "failed" and len(steps) == 9 and steps["Portfolio monitor"] == "skipped"
     monkeypatch.undo()
     steps = {s["agent"]: s["state"] for s in flow.run("Flow")["steps"]}
     assert steps["Scorer"] == steps["Review queue"] == "done"

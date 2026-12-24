@@ -34,6 +34,14 @@ COUNTRY_PACK = env("COUNTRY_PACK", "india")
 MAX_FILE_MB = int(env("MAX_FILE_MB", "25"))
 MAX_PAGES = int(env("MAX_PAGES", "120"))
 WORKERS = int(env("WORKERS", "2"))
+MAX_DEAL_MB = int(env("MAX_DEAL_MB", "60"))  # everything sent in one go
+MAX_UNPACKED_MB = int(env("MAX_UNPACKED_MB", "300"))
+READ_SECONDS = int(env("READ_SECONDS", "240"))  # the longest one file may take to open
+READ_MB = int(env("READ_MB", "900"))  # address space for opening one file, not real memory
+STORAGE_MB = int(env("STORAGE_MB", "0"))  # refuse new files when the database holds this much. 0 is no limit
+IDLE_SECONDS = float(env("IDLE_SECONDS", "15"))  # how often an idle worker looks for work left by another machine
+FOCUS_SECTORS = [x.strip() for x in env("FOCUS_SECTORS").split(",") if x.strip()]
+BEHIND_PROXY = env("BEHIND_PROXY", "0") == "1"  # hosts such as Render pass the visitor's address in a header
 SECURE_COOKIES = env("SECURE_COOKIES", "0") == "1"
 
 

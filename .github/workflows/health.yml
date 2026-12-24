@@ -13,6 +13,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: {node-version: "22"}
       - run: node tools/check_live.mjs
+      # Only when the address of a hosted DealProof is saved as the secret DEALPROOF_URL, so it never shows in this public repository
+      - if: always()
+        run: node tools/check_dealproof.mjs
+        env: {DEALPROOF_URL: "${{ secrets.DEALPROOF_URL }}"}
       # GitHub switches off schedules in public repositories after 60 days without activity. This keeps them on.
       - if: always() && github.event_name == 'schedule'
         run: for w in health.yml pages.yml security.yml; do gh workflow enable $w --repo "$GITHUB_REPOSITORY"; done

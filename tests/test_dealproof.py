@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from datetime import datetime, timedelta
 
@@ -8,10 +9,11 @@ from evaluate import main as evaluate
 from fastapi.testclient import TestClient
 from make_samples import ACCOUNTS, LOOKUPS, OTHER
 
-from dealproof import calls, llm, market, pipeline, returns, scout, store, web, worker
+from dealproof import calls, extract, llm, market, packs, pipeline, returns, scout, store, web, worker
 
 DECK = "Sample Co\nWe sell software\nRevenue of ₹4.8 Cr in FY2026\nDebt free\n410 paying customers"
 DOCS = [{"name": "a.txt", "data": "\n".join(ACCOUNTS).encode(), "role": "document"}, {"name": "b.txt", "data": "\n".join(OTHER).encode(), "role": "document"}]
+from dealproof.schema import Page
 
 
 def deck(text=DECK):
@@ -84,8 +86,8 @@ def test_ai_cannot_invent_quotes_or_numbers():
 
 
 def test_ai_finds_wording_the_rules_miss():
-    text = "Sample Co makes software\nAngels have put in ₹9 Cr"
-    model = fake({"pitch decks": {"claims": [{"metric": "funding_raised", "quote": "Angels have put in ₹9 Cr", "value_text": "₹9 Cr", "file": "deck.txt", "page": 1}]}})
+    text = "Sample Co makes software\nOur backers wired ₹9 Cr"
+    model = fake({"pitch decks": {"claims": [{"metric": "funding_raised", "quote": "Our backers wired ₹9 Cr", "value_text": "₹9 Cr", "file": "deck.txt", "page": 1}]}})
     assert not pipeline.run("X", [deck(text)] + DOCS)["claims"]
     assert status(pipeline.run("X", [deck(text)] + DOCS, llm=model), "funding_raised") == "contradicted"
 
@@ -148,6 +150,30 @@ def site():
 
 def sign_in(c, code="alpha-code"):
     assert c.post("/login", data={"code": code}, follow_redirects=False).status_code == 303
+
+
+def test_share_links_open_with_one_click_and_guests_change_nothing(site):
+    sign_in(site)
+    r = site.post("/deals", data={"name": "Shared Co"}, files=[("deck", ("deck.txt", DECK.encode()))])
+    url = r.url.path
+    look, work = re.findall(r'value="http://testserver(/open/[\w-]{32})"', site.get("/fund").text)
+    with TestClient(web.app) as vc:
+        assert vc.get(look).status_code == 200 and "url=/" in vc.get(look).text
+        assert "Shared Co" in vc.get("/deals").text and vc.get(url).status_code == 200 and "change anything" in vc.get("/").text
+        assert vc.get("/").headers["x-robots-tag"].startswith("noindex")
+        for path in ("/fund", "/outreach", "/lps", "/agents", "/portfolio", "/scout", "/ask"):
+            assert vc.get(path).status_code == 403, path
+        for path in (url + "/delete", url + "/decision", "/deals", "/demo", "/fund", "/logout/../fund"):
+            assert vc.post(path, data={"name": "x", "status": "pass"}).status_code in (403, 404, 405, 422), path
+        assert "Shared Co" in site.get("/deals").text, "a guest deleted nothing"
+        assert look not in vc.get("/").text and work not in vc.get("/").text
+    with TestClient(web.app) as mate:
+        mate.get(work)
+        assert mate.get("/fund").status_code == 200 and "Shared Co" in mate.get("/deals").text
+    with TestClient(web.app) as stranger:
+        assert stranger.get("/open/" + "x" * 32).status_code == 403
+        assert stranger.get("/deals", follow_redirects=False).status_code == 303
+    web._failures.clear()
 
 
 def test_website_end_to_end(site):
@@ -248,3 +274,31 @@ def test_returns():
     assert dict(r["needed"])[10] == pytest.approx(2e8 / 0.0275)
     with pytest.raises(ValueError):
         returns.model(5, 1, 6, 45, {})
+
+
+PACK = packs.load("india")
+
+
+def test_real_deck_layouts():
+    """Big numbers over their labels, tables with years on top, and units that sit in the table's title."""
+    acc = Page(file="a.pdf", number=1, role="document", trust="founder", text="Name of the company: Sample Setu Technologies Private Limited\nStatement of Profit and Loss (Rs lakhs)\nParticulars FY 2025-26 FY 2024-25\nRevenue from operations 412.00 201.00\nShort-term borrowings 140.00 0.00\nShareholding pattern: Founders 71.0% Investors 24.0% ESOP 5.0%\nActive customers as per billing system: 1,310")
+    deck = "Rs 6.8 Cr\nRevenue, FY26\n2,400+\nActive paying stores\n2.1x\nGrowth over last year\nZero\nBank or NBFC borrowings on our books\n71%\nheld by founders\nNRR 124%"
+    r = pipeline.run("Sample Setu", [{"name": "d.txt", "data": deck.encode(), "role": "deck"}, {"name": "a.txt", "data": acc.text.encode(), "role": "document"}])
+    got = {c["metric"]: c["status"] for c in r["claims"]}
+    assert got == {"revenue": "contradicted", "customers": "contradicted", "no_debt": "contradicted", "growth": "supported", "founder_shareholding": "supported"}, got
+    assert "₹1.4 crore" in next(c["reason"] for c in r["claims"] if c["metric"] == "no_debt"), "lakhs in a heading without the word in"
+    assert any("NRR 124%" in w for w in r["warnings"]), "a figure nobody checked is named"
+    table = "Metric  FY2025  FY2026\nRevenue (Rs Cr)  1.1  2.9\nCustomers  31  77"
+    claims = extract.claims_by_rules([Page(file="t", number=1, role="deck", text=table)], PACK)
+    assert [(c.metric, c.value, c.period) for c in claims] == [("revenue", 1.1e7, "FY2025"), ("revenue", 2.9e7, "FY2026"), ("customers", 31, "FY2025"), ("customers", 77, "FY2026")]
+    assert not PACK.find_money("Customers 118") and PACK.find_money("Rs 118")
+    r = pipeline.run("X", [{"name": "d.txt", "data": b"X sells tea\nOur burn is Rs 40 lakh a month and we have Rs 3.2 crore in the bank, which gives us 18 months of runway", "role": "deck"}])
+    assert "8 months, not 18" in next(c["reason"] for c in r["claims"] if c["metric"] == "runway")
+
+
+def test_papers_of_another_company_prove_nothing():
+    files = [{"name": "d.txt", "data": b"Neel Grid stores power\nRevenue of Rs 11 Cr in FY26", "role": "deck"}, {"name": "a.txt", "data": b"Name of the company: Tarang Traders Private Limited\n(Amounts in Rs lakhs)\nParticulars FY 2025-26\nRevenue from operations 1100.00", "role": "document"}]
+    r = pipeline.run("Neel Grid", files)
+    assert r["claims"][0]["status"] == "not_proven" and "Tarang Traders" in r["claims"][0]["reason"] and r["flags"][0]["severity"] == "major"
+    files[1]["data"] = files[1]["data"].replace(b"Tarang Traders", b"Neel Grid Energy")
+    assert pipeline.run("Neel Grid", files)["claims"][0]["status"] == "supported"

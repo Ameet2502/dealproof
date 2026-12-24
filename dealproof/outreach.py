@@ -2,6 +2,7 @@
 
 It has its own contacts, drafts, do-not-contact list and mailbox settings, and never
 touches any other campaign. Nothing goes out by itself: a person sends each email."""
+import json
 import re
 import smtplib
 import ssl
@@ -9,6 +10,8 @@ from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from urllib.parse import quote
+
+import httpx
 
 from . import store
 from .config import env
@@ -29,6 +32,54 @@ def mailbox():
     if not env("VC_SMTP_HOST") or not env("VC_MAIL_FROM"):
         return None
     return {"host": env("VC_SMTP_HOST"), "port": int(env("VC_SMTP_PORT", "587")), "user": env("VC_SMTP_USER"), "password": env("VC_SMTP_PASSWORD"), "from": env("VC_MAIL_FROM")}
+
+
+def relay():
+    """The mailer script inside the sending Google account (apps_script/Mailer.gs). Free servers block normal mail ports."""
+    url, _, key = env("VC_MAIL_RELAY").strip().partition("|")
+    return (url, key) if key and re.fullmatch(r"https://script\.google\.com/macros/s/[\w-]+/exec", url) else None
+
+
+def ask_relay(message, client=None):
+    url, key = relay()
+    try:
+        r = (client or httpx.Client(timeout=60, follow_redirects=True)).post(url, content=json.dumps(message | {"key": key}), headers={"Content-Type": "text/plain"})
+        got = r.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise OSError("the mailer did not answer") from exc
+    if got.get("error"):
+        raise CantSend(str(got["error"])[:200])
+    return got
+
+
+def way():
+    """How this app could send, or None. Being able to is not the same as being switched on."""
+    if relay():
+        return {"kind": "relay", "from": env("VC_MAIL_FROM") or "the Google account that holds the mailer"}
+    box = mailbox()
+    return {"kind": "smtp", "from": box["from"]} if box else None
+
+
+def is_on(team):
+    """Sending is off until someone on the team switches it on. The switch belongs to one address only."""
+    box, on = way(), store.get_profile(team).get("sending") or {}
+    return bool(box and on.get("on") is True and on.get("from") == box["from"])
+
+
+def switch(team, on):
+    box = way()
+    if on and not box:
+        raise CantSend("No sending address is connected yet.")
+    store.save_profile(team, store.get_profile(team) | {"sending": {"on": bool(on), "from": box["from"] if box else ""}})
+
+
+RIVAL = "This startup is in the field of your own company, so DealProof doesn't write to it. Let a colleague at your fund who has no stake handle it."
+
+
+def conflict(profile, startup):
+    """True when this startup is in the field where someone on the team runs a company."""
+    own = profile.get("own_sector")
+    return bool(own and startup and own in (startup.get("sector"), f"{startup.get('sector')} / {startup.get('subsector')}"))
 
 
 def deliver(msg):
@@ -99,6 +150,9 @@ def problems(team, draft):
         out.append("This address is on your do-not-contact list.")
     if re.search(r"\[[a-z ]+\]", draft["body"] + draft["subject"]):
         out.append("Fill in the parts in square brackets.")
+    profile, sid = store.get_profile(team), draft["contact"].get("startup_id")
+    if sid and conflict(profile, store.get_startup(team, sid)):
+        out.append(RIVAL)
     since = store.now() - timedelta(days=GAP_DAYS)
     for d in store.list_drafts(team):
         same = d["id"] != draft["id"] and (d["contact"].get("email") or "").strip().lower() == to and to
@@ -117,25 +171,36 @@ def mailto(draft):
 
 def send(team, draft_id, transport=None):
     """Send one approved email. The state change comes first, so a double click can't send twice."""
-    draft, box = store.get_draft(team, draft_id), mailbox()
+    draft, box = store.get_draft(team, draft_id), way()
     if not draft or draft["status"] != "draft":
         raise CantSend("This email was already handled.")
     if not box:
         raise CantSend("No mailbox is set up for this app. Use Open in email instead.")
+    if not is_on(team):
+        raise CantSend("Sending is switched off. Use Open in email instead.")
     stop = problems(team, draft)
     if stop:
         raise CantSend(" ".join(stop))
-    msg = EmailMessage()
-    msg["From"], msg["To"] = formataddr((one_line(store.get_profile(team).get("sender")), box["from"])), draft["contact"]["email"].strip()
-    msg["Subject"], msg["Message-ID"] = one_line(draft["subject"]), make_msgid(domain=box["from"].split("@")[-1])
-    msg.set_content(draft["body"])
+    me, to = one_line(store.get_profile(team).get("sender")), draft["contact"]["email"].strip()
+    if box["kind"] == "relay" and not transport:
+        def transport(_):
+            ask_relay({"do": "send", "id": draft_id, "to": to, "subject": one_line(draft["subject"]), "body": draft["body"], "name": me})
+        msg = None
+    else:
+        msg = EmailMessage()
+        msg["From"], msg["To"] = formataddr((me, box["from"])), to
+        msg["Subject"], msg["Message-ID"] = one_line(draft["subject"]), make_msgid(domain=box["from"].split("@")[-1])
+        msg.set_content(draft["body"])
     if not store.move_draft(team, draft_id, "draft", "sending"):
         raise CantSend("This email was already handled.")
     try:
         (transport or deliver)(msg)
+    except CantSend:
+        store.move_draft(team, draft_id, "sending", "draft")
+        raise
     except (smtplib.SMTPException, OSError) as exc:
         store.move_draft(team, draft_id, "sending", "draft")
-        raise CantSend(f"The mail server refused it ({type(exc).__name__}). Nothing was sent.") from exc
+        raise CantSend("The mailer didn't answer. Look in its Sent folder before you try again." if box["kind"] == "relay" else f"The mail server refused it ({type(exc).__name__}). Nothing was sent.") from exc
     store.move_draft(team, draft_id, "sending", "sent", stamp=True)
 
 

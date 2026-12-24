@@ -5,6 +5,7 @@
 {% if not n %}<section class="panel"><h2>Start with some startups</h2><p>Import a Tracxn or Excel list, or load the demo to see every page working with invented companies.</p><div class="acts"><form method="post" action="/demo"><button class="main">Load the demo</button></form><a class="btn" href="/queue#import">Import a list</a></div></section>{% endif %}
 {% if n %}
 <dl class="tally"><div><dt>To review</dt><dd><a href="/queue">{{ waiting_n }}</a></dd></div><div><dt>Shortlisted</dt><dd><a href="/queue?status=shortlisted">{{ short }}</a></dd></div><div><dt>Passed</dt><dd><a href="/queue?status=passed">{{ passed }}</a></dd></div><div><dt>Deal checks</dt><dd><a href="/deals">{{ deals_n }}</a></dd></div><div><dt>Email drafts</dt><dd><a href="/outreach">{{ drafts }}</a></dd></div></dl>
+<section><div class="row"><h2>From found to decided</h2><form method="post" action="/vcdaily"><button class="btn">Bring in from VC Daily</button></form></div><dl class="tally">{% for name, count in path %}<div><dt>{{ name }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl></section>
 <section><div class="row"><h2>Review these first</h2><a href="/queue">Whole queue</a></div>
 <p class="soft">The bars show, in order: {% for v in PARTS.values() %}{{ v[0]|lower }}{{ ', ' if not loop.last }}{% endfor %}. A slash means the number isn't known.</p>
 {% if top %}{{ rows(top, PARTS, act=True) }}{% else %}<p>You've reviewed everything. Import more or run the agents.</p>{% endif %}</section>

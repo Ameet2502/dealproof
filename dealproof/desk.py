@@ -10,8 +10,9 @@ from urllib.parse import quote, urlencode
 import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
 
-from . import config, demo, digest, doctor, flow, founders, fund, lead, lps, market, outreach, packs, rank, sectors, sourcing, store, tracxn
+from . import bridge, config, demo, digest, doctor, flow, founders, fund, lead, lps, market, outreach, packs, rank, safe_read, sectors, sourcing, store, tracxn
 from .llm import LLMError
 
 PACK = packs.load(config.COUNTRY_PACK)
@@ -22,12 +23,14 @@ ROSTER = [  # agent, job, stage, needs
     ("Master flow", "Runs the sourcing agents in order and shows a trace", "Run the desk", ""),
     ("Scout", "Watches startup news and Hacker News for your themes", "Find", ""),
     ("Sourcing", "Reads Tracxn, Crunchbase or Excel lists into one table", "Find", ""),
+    ("VC Daily link", "Brings in what VC Daily found, and sends the verdict back", "Find", ""),
     ("Web finder", "Finds startups on the web, each quoted from its source", "Find", "AI model and search key"),
     ("Tracxn agent", "Searches Tracxn with your own account", "Find", "A Tracxn plan with MCP"),
     ("Daily email", "Mails you new startups, founders, accounts, news and openings each morning", "Find", "A mailbox and a search key"),
     ("Trend watch", "Spots subsectors where funding and news are rising", "Rank", ""),
     ("Scorer", "Scores seven parameters and orders the queue", "Rank", ""),
     ("Market researcher", "Finds competitors and market facts with links", "Rank", "Search key"),
+    ("First look", "Judges a startup without a deck, from public pages", "Check", "Search key"),
     ("Claim finder", "Lists every checkable claim in a deck", "Check", "Better with an AI model"),
     ("Records reader", "Reads accounts, returns and registers", "Check", "Better with an AI model"),
     ("Company matcher", "Makes sure the records belong to this company", "Check", ""),
@@ -45,11 +48,14 @@ ROSTER = [  # agent, job, stage, needs
 ]
 
 
-def setup(app, page, team_of, rupees, model):
+def setup(app, page, team_of, rupees, model, links=None):
     """web.py hands over its helpers so both files share one sign-in and one look."""
 
     def back(url):
         return RedirectResponse(url, 303)
+
+    def links_of(request):
+        return links(request, team_of(request)) if links else None
 
     def one(request, startup_id):
         s = store.get_startup(team_of(request), startup_id)
@@ -66,6 +72,12 @@ def setup(app, page, team_of, rupees, model):
             except LLMError:
                 pass
         return brief
+
+    def path_of(team, rows):
+        """How many startups stand at each step, from found to decided."""
+        wrote, decisions, _ = store.progress(team)
+        at = [bridge.stage(r, wrote, decisions) for r in rows]
+        return [(x, at.count(x)) for x in bridge.STAGES]
 
     def alerts(team):
         out = []
@@ -90,7 +102,7 @@ def setup(app, page, team_of, rupees, model):
         return page(request, "dashboard.html", top=[r for r in rows if r["status"] == "new"][:6], n=len(rows), waiting_n=by("new"), short=by("shortlisted"), passed=by("passed"),
                     sectors=sorted(counts.items(), key=lambda x: -x[1]), hot=hot(trends)[:6], deals=deals, deals_n=total, alerts=alerts(team)[:5], profile=profile,
                     flow_run=profile.get("last_flow"), running=team in _busy, drafts=len(store.list_drafts(team, "draft")), leads=store.list_leads(team)[:4],
-                    PARTS=rank.PARTS, waiting=team in _busy or any(d.status in ("queued", "running") for d in deals), has_demo=any(r["demo"] for r in rows))
+                    path=path_of(team, rows), PARTS=rank.PARTS, waiting=team in _busy or any(d.status in ("queued", "running") for d in deals), has_demo=any(r["demo"] for r in rows))
 
     @router.post("/flow")
     def start_flow(request: Request):
@@ -202,12 +214,17 @@ def setup(app, page, team_of, rupees, model):
             usd = float(rate) if rate.strip() else None
             if usd is not None and not 20 < usd < 500:
                 raise HTTPException(400, "Rupees per dollar should be a number such as 88.")
-            items, notes = sourcing.read(sheet.filename or "", data, usd)
+            if (sheet.filename or "").lower().endswith(".xlsx"):
+                try:
+                    safe_read.check_zip(data)
+                except ValueError as exc:
+                    raise HTTPException(400, f"That file can't be used: {exc}.") from exc
+            items, notes = await run_in_threadpool(sourcing.read, sheet.filename or "", data, usd)
         except sourcing.BadFile as exc:
             raise HTTPException(400, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(400, "Rupees per dollar should be a number such as 88.") from exc
-        added, updated = store.save_startups(team, items, re.sub(r"\s+", " ", source).strip()[:60] or "Imported list")
+        added, updated = await run_in_threadpool(store.save_startups, team, items, re.sub(r"\s+", " ", source).strip()[:60] or "Imported list")
         return back("/queue?said=" + quote(" ".join([f"{added} startups added, {updated} updated.", *notes])))
 
     @router.get("/startups/{startup_id}", response_class=HTMLResponse)
@@ -227,6 +244,27 @@ def setup(app, page, team_of, rupees, model):
         if not store.review_startup(team_of(request), startup_id, status, reason.strip()):
             raise HTTPException(404)
         return back("/queue" if then == "queue" else f"/startups/{startup_id}")
+
+    @router.post("/startups/{startup_id}/look")
+    def first_look(request: Request, startup_id: str):
+        one(request, startup_id)
+        if not market.enabled():
+            raise HTTPException(400, "A first look needs a web search key, such as Tavily.")
+        try:
+            bridge.look(team_of(request), startup_id, again=True)
+        except bridge.Busy as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, "The search service didn't answer. Try again in a few minutes.") from exc
+        return back(f"/startups/{startup_id}#look")
+
+    @router.post("/vcdaily")
+    def from_vc_daily(request: Request):
+        try:
+            added, updated = bridge.pull(team_of(request))
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, "VC Daily didn't answer. Try again in a few minutes.") from exc
+        return back("/queue?said=" + quote(f"From VC Daily: {added} startups added, {updated} updated."))
 
     @router.post("/startups/{startup_id}/remove")
     def forget(request: Request, startup_id: str):
@@ -257,13 +295,25 @@ def setup(app, page, team_of, rupees, model):
         for d in drafts:
             d["stop"] = outreach.problems(team, d) if d["status"] == "draft" else []
             d["mailto"] = outreach.mailto(d)
-        return page(request, "outreach.html", drafts=drafts, due=outreach.due_followups(team), box=outreach.mailbox(), daily=outreach.DAILY, blocked=sorted(store.blocked(team)))
+        return page(request, "outreach.html", drafts=drafts, due=outreach.due_followups(team), box=outreach.way(), on=outreach.is_on(team), daily=outreach.DAILY, blocked=sorted(store.blocked(team)))
+
+    @router.post("/outreach-switch")
+    def outreach_switch(request: Request, on: str = Form(""), sure: str = Form("")):
+        if on == "yes" and sure != "yes":
+            raise HTTPException(400, "Tick the box first, so nobody switches it on by accident.")
+        try:
+            outreach.switch(team_of(request), on == "yes")
+        except outreach.CantSend as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return back("/outreach")
 
     @router.post("/outreach/draft")
     def draft(request: Request, startup_id: str = Form(""), contact_id: str = Form(""), person: str = Form(""), email: str = Form(""), step: int = Form(1)):
         team, s = team_of(request), None
         if startup_id:
             s = one(request, startup_id)
+            if outreach.conflict(store.get_profile(team), s):
+                raise HTTPException(400, outreach.RIVAL)
             contact_id = store.save_contact(team, "founder", f"{person.strip() or 'Founder'} ({s['name']})"[:180], email.strip()[:200], startup_id, person=person.strip()[:100])
         contact = store.get_contact(team, contact_id)
         if not contact:
@@ -389,7 +439,7 @@ def setup(app, page, team_of, rupees, model):
     @router.get("/fund", response_class=HTMLResponse)
     def fund_page(request: Request, saved: str = ""):
         p = store.get_profile(team_of(request))
-        return page(request, "fund.html", p=p, weights=p.get("weights") or rank.DEFAULT, PARTS=rank.PARTS, MAP=sectors.MAP, STAGES=rank.STAGES, saved=bool(saved))
+        return page(request, "fund.html", p=p, weights=p.get("weights") or rank.DEFAULT, PARTS=rank.PARTS, MAP=sectors.MAP, STAGES=rank.STAGES, saved=bool(saved), links=links_of(request), stored=store.stored_mb(), limit=config.STORAGE_MB)
 
     @router.post("/fund")
     async def fund_save(request: Request):
@@ -405,6 +455,7 @@ def setup(app, page, team_of, rupees, model):
         picked = [x for x in form.getlist("sectors") if sectors.exists(*x.split(" / ", 1))]
         store.save_profile(team, old | {
             "fund": text("fund", 120), "sender": text("sender", 100), "pitch": text("pitch", 240), "fund_size": rupees(str(form.get("fund_size") or ""), "fund size", 0.0) or None,
+            "own_sector": text("own_sector", 80) if sectors.exists(*text("own_sector", 80).split(" / ", 1)) else "",
             "sectors": picked, "stages": [x for x in form.getlist("stages") if x in rank.STAGES],
             "cities": [lead.city(c)[:40] for c in str(form.get("cities") or "").split(",") if c.strip()][:20],
             "cheque_min": rupees(str(form.get("cheque_min") or ""), "smallest cheque", 0.0) or None, "cheque_max": rupees(str(form.get("cheque_max") or ""), "largest cheque", 0.0) or None, "weights": weights})

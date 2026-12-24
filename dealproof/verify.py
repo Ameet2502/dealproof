@@ -1,9 +1,12 @@
 """Agent 3: the verifier. Plain code, no AI, so a deck can't talk it round."""
+import re
 from difflib import SequenceMatcher
 
 from .extract import INJECTION, METRICS
 from .schema import CONTRADICTED, INDEPENDENT, NOT_PROVEN, SUPPORTED, VERIFIED, Fact, Flag
 
+PART_YEAR = re.compile(r"\bQ[1-4]\b|\bH[12]\b|\b9M\b|\bquarter|\bhalf.year|\bmonth|\btill date\b|\bto date\b|\bso far\b|\bcumulative|\bsince (?:launch|inception)\b|\blifetime\b|\bYTD\b|\blast \d+ (?:days|weeks|months)\b", re.I)
+FOREIGN = re.compile(r"\b(?:GmbH|UG|AG|Inc|LLC|Corp|Corporation|B\.?V|S\.?A\.?S|SARL|S\.?r\.?l|Oy|AB|ApS|Pte|Pty|PLC|Ltda)\b\.?", re.I)
 TOLERANCE = 0.05  # rounding room between a deck and the accounts
 
 NAMES = {
@@ -11,7 +14,7 @@ NAMES = {
     "gmv": "Gross order value (GMV)", "profit": "Profit", "funding_raised": "Funding raised", "cash": "Cash in bank",
     "burn": "Monthly burn", "growth": "Growth", "gross_margin": "Gross margin",
     "founder_shareholding": "Founder shareholding", "runway": "Runway", "customers": "Customers",
-    "employees": "Team size", "incorporated": "Year incorporated", "no_debt": "No debt",
+    "trials": "Trials, demos and pilots", "employees": "Team size", "incorporated": "Year incorporated", "no_debt": "No debt",
     "no_litigation": "No court cases", "ip_owned": "Owns its IP", "compliant": "Filings up to date",
     "dpiit": "DPIIT recognition", "other": "Other claim",
 }
@@ -60,12 +63,24 @@ def match_company(name, facts, pack):
         entity.update(match="partial", note="Company number found in the " + ("public record" if id_official else "founder's documents") + " only.")
     else:
         entity["note"] = "No company number (CIN) was found. Ask the founder for it before relying on any public record."
+    if legal and FOREIGN.search(legal) and not entity["company_id"]:
+        flags.append(Flag(severity="minor", title="This is a foreign company",
+                          detail=f"{legal} isn't an Indian company form. Its figures are checked against the accounts it gave, in its own currency. No public register was searched, so look it up in the company register of its own country."))
     if legal and name:
         a, b = pack.clean_name(name), pack.clean_name(legal)
         if a not in b and b not in a and SequenceMatcher(None, a, b).ratio() < 0.6:
-            flags.append(Flag(severity="minor", title="Brand and company names differ",
-                              detail=f"The brand is {name!r} and the registered company is {legal!r}. That's common, but confirm this company owns the product and signs the customers."))
+            entity["other_name"] = entity["match"] != "confirmed"
+            flags.append(Flag(severity="major", title="Brand and company names differ",
+                              detail=f"The brand is {name!r} and the registered company is {legal!r}. It can be fine, but until the founder shows that this company owns the product, its papers prove nothing about the claims."))
     return entity, facts, flags
+
+
+def doubt_other_company(claims, entity):
+    """A match against papers of a company with another name isn't support yet."""
+    for c in claims:
+        if entity.get("other_name") and c.status == SUPPORTED:
+            c.status = NOT_PROVEN
+            c.reason += f" But these papers are for {entity['legal_name']}, and nothing shows yet that it is the same company."
 
 
 def _status(ok, fact):
@@ -78,28 +93,58 @@ def _close(a, b, tolerance=TOLERANCE):
     return abs(a - b) <= tolerance * max(abs(a), abs(b), 1e-9)
 
 
+def _sign_misread(read, actual):
+    """Would the figure match if its first printed digit were really a currency sign?"""
+    for size in (1, 1e3, 1e5, 1e6, 1e7):
+        rest = f"{read / size:.10g}"[1:]
+        if re.fullmatch(r"\d+(?:\.\d+)?", rest) and float(rest) and _close(float(rest) * size, actual):
+            return True
+    return False
+
+
 def check(claim, rec, claims, pack):
-    m, v, show = claim.metric, claim.value, pack.money
+    m, v, cur = claim.metric, claim.value, next((f.currency for f in rec.facts if f.key == "revenue" and f.currency), pack.CURRENCY)
+
+    def show(x):
+        return pack.money(x, cur)
 
     def done(status, reason, *facts):
         claim.status, claim.reason = status, reason
         claim.evidence = [f.where() for f in facts if f]
         return claim
 
+    if v == 0 and claim.unit in ("money", "count"):
+        return done(NOT_PROVEN, "The deck says there is none yet. Nothing to prove, but it means the company is still before this step.")
+
+    if m == "trials":
+        return done(NOT_PROVEN, "Early interest, not sales. Ask for the names, the last sign-in date of each one, and two or three you can call.")
+
     if m == "other":
         return done(NOT_PROVEN, "No record we hold covers this. Ask for proof if it matters to the decision.")
 
-    if claim.unit == "money" and claim.currency and claim.currency != "INR" and m not in ("arr", "mrr", "gmv"):
-        return done(NOT_PROVEN, f"Stated in {claim.currency}, while Indian records are in rupees. Ask for the rupee figure.")
+    if claim.unit == "money" and claim.currency and claim.currency != cur and m not in ("arr", "mrr", "gmv"):
+        return done(NOT_PROVEN, f"Stated in {claim.currency}, while the records are in {'rupees' if cur == 'INR' else cur}. Ask for the {'rupee figure' if cur == 'INR' else 'figure in ' + cur}.")
+
+    if m == "revenue" and PART_YEAR.search(claim.quote):
+        return done(NOT_PROVEN, "This covers part of a year, or several years together, so it can't be compared with yearly accounts. Ask for the monthly figures.")
 
     if m == "revenue":
         if not claim.period:
             return done(NOT_PROVEN, "The deck doesn't say which year this is for, so it can't be matched to the accounts.")
-        actual = rec.get("revenue", claim.period)
+        actual, note = rec.get("revenue", claim.period), ""
+        if actual and not _close(v, actual.value):  # a group has two sets of accounts, and the deck may use either
+            other_set = next((f for f in rec.facts if f.key == "revenue" and f.period == claim.period and f.basis and actual.basis and f.basis != actual.basis and _close(v, f.value)), None)
+            if other_set:
+                note = f" These are the {other_set.basis} accounts. The {actual.basis} ones show {show(actual.value)}."
+                actual = other_set
         if not actual:
             return done(NOT_PROVEN, f"No accounts for {claim.period} were provided.")
         if _close(v, actual.value):
-            return done(_status(True, actual), f"The accounts show {show(actual.value)} for {claim.period}.", actual)
+            return done(_status(True, actual), f"The accounts show {show(actual.value)} for {claim.period}." + note, actual)
+        if v and actual.value and any(_close(abs(v / actual.value), x, 0.06) or _close(abs(actual.value / v), x, 0.06) for x in (1e3, 1e5, 1e6, 1e7)):
+            return done(NOT_PROVEN, f"The digits match the accounts for {claim.period}, but not the size: {show(v)} against {show(actual.value)}. The accounts are probably in thousands, lakhs or millions and don't say so clearly. Check the unit at the top of the page.", actual)
+        if claim.picture and v and _sign_misread(v, actual.value):
+            return done(NOT_PROVEN, f"Read from a picture as {show(v)}. Without its first digit it matches the accounts ({show(actual.value)}), so the ₹ sign was probably read as a digit. Check the slide.", actual)
         reason = f"The deck says {show(v)}. The accounts show {show(actual.value)} for {claim.period}"
         reason += f", so the deck is {v / actual.value:.1f} times the filed figure." if actual.value > 0 and v / actual.value >= 1.1 else "."
         orders, other = rec.get("gross_orders", claim.period) or rec.get("gross_orders"), rec.get("other_income", claim.period)
@@ -113,17 +158,18 @@ def check(claim, rec, claims, pack):
 
     if m in ("arr", "mrr"):
         yearly = v * (12 if m == "mrr" else 1)
+        months = [f.value for f in rec.facts if f.key == "gst_monthly_sales" and f.value]
         gst = rec.get("gst_monthly_sales")
-        if gst and claim.currency == "INR":
-            run_rate = gst.value * 12
+        if gst and months and claim.currency == "INR":
+            run_rate = sum(months) / len(months) * 12
             if yearly > run_rate * 1.25:
                 return done(CONTRADICTED, f"The deck implies {show(yearly)} a year. The monthly sales figure on file works out to {show(run_rate)} a year.", gst)
             return done(_status(True, gst), f"The monthly sales figure on file works out to {show(run_rate)} a year, which fits. Check how much of it is recurring.", gst)
         last = rec.latest("revenue")
         extra = ""
-        if last and last.value and claim.currency == "INR":
+        if last and last.value and claim.currency == cur:
             extra = f" It is {yearly / last.value:.1f} times the revenue filed for {last.period} ({show(last.value)})."
-        return done(NOT_PROVEN, "Filed accounts don't show recurring revenue." + extra + " Ask for GST returns and a customer billing list.", last)
+        return done(NOT_PROVEN, "Filed accounts don't show recurring revenue." + extra + " " + pack.ASK["arr"], last)
 
     if m == "gmv":
         orders = rec.get("gross_orders", claim.period) or rec.get("gross_orders")
@@ -141,7 +187,7 @@ def check(claim, rec, claims, pack):
             return done(NOT_PROVEN, "Two consecutive years of accounts are needed to check growth.")
         actual = (now.value / before.value - 1) * 100
         if "month" in claim.quote.lower() or "mom" in claim.quote.lower().split():
-            return done(NOT_PROVEN, "This is monthly growth, which yearly accounts can't show. Ask for monthly GST returns.")
+            return done(NOT_PROVEN, pack.ASK["growth_month"])
         ok = abs(v - actual) <= max(5, abs(actual) * 0.1)
         return done(_status(ok, now), f"The accounts show {actual:.0f}% growth from {prior} to {target}.", now, before)
 
@@ -168,7 +214,7 @@ def check(claim, rec, claims, pack):
     if m == "funding_raised":
         actual = rec.get("shares_allotted")
         if not actual:
-            return done(NOT_PROVEN, "Ask for the share allotment filings (form PAS-3) or the shareholder register.")
+            return done(NOT_PROVEN, pack.ASK["funding_raised"])
         ok = v <= actual.value * (1 + TOLERANCE)
         note = "" if ok else " Part of it may be debt, grants or money not yet received."
         return done(_status(ok, actual), f"Share records show {show(actual.value)} received." + note, actual)
@@ -176,14 +222,17 @@ def check(claim, rec, claims, pack):
     if m == "founder_shareholding":
         actual = rec.get("founder_shareholding")
         if not actual:
-            return done(NOT_PROVEN, "Ask for the latest annual return (form MGT-7).")
+            return done(NOT_PROVEN, pack.ASK["founder_shareholding"])
         return done(_status(abs(v - actual.value) <= 1, actual), f"The shareholding record shows {actual.value:g}%.", actual)
+
+    if m in ("employees", "customers") and claim.period and claim.period != max(c.period for c in claims if c.metric == m and c.period):
+        return done(NOT_PROVEN, f"This is the number for {claim.period}. The records on file only show the latest one.")
 
     if m == "employees":
         pf, payroll = rec.get("epfo_count"), rec.get("payroll_count")
         actual = pf or payroll
         if not actual:
-            return done(NOT_PROVEN, "Check the EPFO site or ask for the payroll register.")
+            return done(NOT_PROVEN, pack.ASK["employees"])
         where = "Provident fund records show" if actual is pf else "The payroll record shows"
         if v <= actual.value * 1.2 + 1:
             return done(_status(True, actual), f"{where} {actual.value:.0f} people.", actual)
@@ -214,12 +263,12 @@ def check(claim, rec, claims, pack):
             return done(CONTRADICTED, f"The accounts show borrowings of {show(loans.value)} at the end of {loans.period}.", loans)
         if charge:
             return done(VERIFIED, "The registry shows no open charges. Founder loans and unsecured debt wouldn't appear there.", charge)
-        return done(_status(True, loans), f"The accounts show no borrowings at the end of {loans.period}.", loans) if loans else done(NOT_PROVEN, "Check open charges on the MCA site.")
+        return done(_status(True, loans), f"The accounts show no borrowings at the end of {loans.period}.", loans) if loans else done(NOT_PROVEN, pack.ASK["no_debt"])
 
     if m == "no_litigation":
         cases = rec.get("court_cases")
         if not cases:
-            return done(NOT_PROVEN, "Search the registered name on eCourts.")
+            return done(NOT_PROVEN, pack.ASK["no_litigation"])
         return done(_status(not cases.value, cases), f"{cases.value:.0f} open case(s) on record.", cases)
 
     if m == "ip_owned":
@@ -254,6 +303,8 @@ def cross_checks(facts, claims, pages, pack):
         if f.value is not None and f.key in ("revenue", "profit", "founder_shareholding"):
             groups.setdefault((f.key, f.period), {}).setdefault(f.trust, f)
     for (key, period), by in groups.items():
+        if len(by) == 2 and by[INDEPENDENT].basis and by["founder"].basis and by[INDEPENDENT].basis != by["founder"].basis:
+            continue  # group accounts against the company's own
         if len(by) == 2 and not _close(by[INDEPENDENT].value, by["founder"].value, 0.02):
             a, b = by["founder"], by[INDEPENDENT]
             show = pack.money if key != "founder_shareholding" else (lambda x: f"{x:g}%")

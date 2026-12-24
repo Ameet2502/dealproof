@@ -38,9 +38,10 @@ def lookup_facts(lookups, pack):
 
 def run(name, files, lookups=None, llm=None, on_stage=lambda s: None):
     """files: list of dicts with name, data, role ('deck' or 'document'), official (bool)."""
-    pack, warnings, pages = packs.load(config.COUNTRY_PACK), [], []
+    warnings, pages = [], []
     on_stage(STAGES[0])
     for f in files:
+        on_stage(STAGES[0])  # says "still alive" for each file, as pictures can take minutes
         try:
             got, warn = ingest.read(f["name"], f["data"], f["role"], INDEPENDENT if f.get("official") else "founder")
         except ingest.Unreadable as exc:
@@ -54,6 +55,7 @@ def run(name, files, lookups=None, llm=None, on_stage=lambda s: None):
     if not any(p.text.strip() for p in deck):
         raise ingest.Unreadable("No readable text was found in the deck. If it is a scan or all images, export it again with real text.")
 
+    pack = packs.pick(config.COUNTRY_PACK, "\n".join(p.text for p in deck), "\n".join(p.text for p in docs))
     mode, rejected = "ai" if llm else "rules", 0
     on_stage(STAGES[1])
     claims = extract.claims_by_rules(deck, pack)
@@ -64,6 +66,7 @@ def run(name, files, lookups=None, llm=None, on_stage=lambda s: None):
         except LLMError as exc:
             mode = "rules"
             warnings.append(f"The AI model didn't answer ({exc}), so built-in rules read this deck. Check it again later for a fuller read.")
+    claims = extract.own_claims(claims, deck, name)
     on_stage(STAGES[2])
     facts = extract.facts_by_rules(docs, pack)
     if llm and docs:
@@ -82,6 +85,7 @@ def run(name, files, lookups=None, llm=None, on_stage=lambda s: None):
     rec = verify.Records(facts)
     for c in claims:
         verify.check(c, rec, claims, pack)
+    verify.doubt_other_company(claims, entity)
     flags += verify.cross_checks(facts, claims, pages, pack) + pack.red_flags(facts, rec.get)
     flags.sort(key=lambda f: ("blocker", "major", "minor").index(f.severity))
 
@@ -111,6 +115,11 @@ def run(name, files, lookups=None, llm=None, on_stage=lambda s: None):
     on_stage(STAGES[9])
     missing = [title for _, title, keys in pack.DOCUMENTS if not any(rec.get(k) for k in keys)]
     title, why = critic.next_step(claims, flags)
+    unread = extract.unread_numbers(deck, claims, pack)
+    if unread:
+        warnings.append(f"{len(unread)} line(s) with a figure weren't checked. Look at them yourself: " + "; ".join(unread[:12]))
+    if title.startswith("Clear") and len(unread) >= max(2, len(claims) / 2):
+        title, why = "Too little of the deck was checked", "No contradiction was found, but many figures weren't recognised. They are listed below. Check them by hand before you decide."
     order = [CONTRADICTED, NOT_PROVEN, SUPPORTED, VERIFIED]
     claims.sort(key=lambda c: (order.index(c.status), c.metric == "other", c.page))
     return {

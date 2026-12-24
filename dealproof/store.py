@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import socket
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -17,6 +18,7 @@ from . import config
 
 STALE = timedelta(minutes=15)
 MAX_ATTEMPTS = 3
+work_waiting = threading.Event()  # set when a deal joins the queue
 now = lambda: datetime.now(timezone.utc).replace(tzinfo=None)
 
 
@@ -192,7 +194,7 @@ class Lead(Base):
     found_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
-_args = {"connect_args": {"timeout": 30, "check_same_thread": False}} if config.DATABASE_URL.startswith("sqlite") else {"pool_pre_ping": True}
+_args = {"connect_args": {"timeout": 30, "check_same_thread": False}} if config.DATABASE_URL.startswith("sqlite") else {"pool_pre_ping": True, "pool_recycle": 280, "pool_size": 5, "max_overflow": 10, "pool_timeout": 20}
 engine = create_engine(config.DATABASE_URL, **_args)
 if config.DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
@@ -213,6 +215,89 @@ def setup():
     Base.metadata.create_all(engine)
 
 
+class Event(Base):
+    """Who changed what, and when."""
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    team: Mapped[str] = mapped_column(String(80), index=True)
+    who: Mapped[str] = mapped_column(String(80))
+    what: Mapped[str] = mapped_column(String(200))
+    link: Mapped[str] = mapped_column(String(200), default="")
+    at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+
+KEEP_EVENTS = 5000
+
+
+def record(team, who, what, link=""):
+    with Session(engine) as s:
+        row = Event(team=team, who=who[:80], what=what[:200], link=link[:200])
+        s.add(row)
+        s.commit()
+        if row.id % 200 == 0:
+            old = s.scalar(select(Event.id).where(Event.team == team).order_by(Event.id.desc()).offset(KEEP_EVENTS).limit(1))
+            if old:
+                s.execute(delete_rows(Event).where(Event.team == team, Event.id <= old))
+                s.commit()
+
+
+def list_events(team, limit=200):
+    with Session(engine) as s:
+        return [{"who": e.who, "what": e.what, "link": e.link, "at": e.at} for e in s.scalars(select(Event).where(Event.team == team).order_by(Event.id.desc()).limit(limit))]
+
+
+def name_of(team, kind, key):
+    table = {"deals": Deal, "startups": Startup}.get(kind)
+    if not table:
+        return ""
+    with Session(engine) as s:
+        row = s.scalar(select(table).where(table.id == key, table.team == team))
+        return "" if not row else row.name if kind == "deals" else json.loads(row.data).get("name", "")
+
+
+def spend(team, what, day, most):
+    """Counts one use of something limited per day. False when the day's share is gone."""
+    with Session(engine) as s:
+        p = s.scalar(select(Profile).where(Profile.team == team).with_for_update())
+        if not p:
+            p = Profile(team=team, data="{}")
+            s.add(p)
+        data = json.loads(p.data or "{}")
+        used = data.get("used", {}).get(what, {})
+        n = used.get("n", 0) if used.get("day") == day else 0
+        if n >= most:
+            return False
+        p.data = json.dumps(data | {"used": data.get("used", {}) | {what: {"day": day, "n": n + 1}}})
+        s.commit()
+        return True
+
+
+def progress(team):
+    """(startups already written to, deal id: decision, deal id: headline)"""
+    with Session(engine) as s:
+        wrote = {x for x in s.scalars(select(Contact.startup_id).join(Draft, Draft.contact_id == Contact.id).where(Contact.team == team, Draft.status.in_(("sent", "replied", "closed")))) if x}
+        deals = s.execute(select(Deal.id, Deal.decision, Deal.headline).where(Deal.team == team)).all()
+        return wrote, {d.id: d.decision for d in deals if d.decision}, {d.id: d.headline for d in deals}
+
+
+def ping():
+    """True when the database answers."""
+    with Session(engine) as s:
+        return s.scalar(select(1)) == 1
+
+
+def waiting():
+    """How many deals are waiting, and for how many minutes the oldest one has been."""
+    with Session(engine) as s:
+        n, first = s.execute(select(func.count(), func.min(Deal.queued_at)).where(Deal.status == "queued")).one()
+        return n, round((now() - first).total_seconds() / 60) if first else 0
+
+
+def stored_mb():
+    with Session(engine) as s:
+        return round((s.scalar(select(func.sum(func.length(File.data)))) or 0) / 1024 / 1024, 1)
+
+
 def add_deal(team, name, files, lookups=None):
     with Session(engine) as s:
         deal = Deal(id=uuid.uuid4().hex, team=team, name=name[:200], lookups=json.dumps(lookups or {}))
@@ -221,6 +306,7 @@ def add_deal(team, name, files, lookups=None):
         for f in files:
             s.add(File(id=uuid.uuid4().hex, deal_id=deal.id, name=f["name"][:300], role=f["role"], official=bool(f.get("official")), data=f["data"]))
         s.commit()
+        work_waiting.set()
         return deal.id
 
 
@@ -235,6 +321,7 @@ def add_to_deal(team, deal_id, files, lookups):
         deal.lookups = json.dumps({**json.loads(deal.lookups), **lookups})
         deal.status, deal.stage, deal.attempts, deal.error, deal.queued_at = "queued", "Waiting in line", 0, "", now()
         s.commit()
+        work_waiting.set()
         return True
 
 
@@ -300,9 +387,19 @@ def claim_job(worker):
             return None
     with Session(engine) as s:
         deal = s.get(Deal, deal_id)
-        files = [{"name": f.name, "data": f.data, "role": f.role, "official": f.official}
-                 for f in s.scalars(select(File).where(File.deal_id == deal_id))]
-        return {"id": deal_id, "name": deal.name, "files": files, "lookups": json.loads(deal.lookups)}
+        return {"id": deal_id, "name": deal.name, "files": files_of(deal_id), "lookups": json.loads(deal.lookups)}
+
+
+def files_of(deal_id):
+    """The files of a deal, one in memory at a time."""
+    with Session(engine) as s:
+        ids = s.scalars(select(File.id).where(File.deal_id == deal_id).order_by(File.role, File.name)).all()
+    for file_id in ids:
+        with Session(engine) as s:
+            f = s.get(File, file_id)
+            item = {"name": f.name, "data": f.data, "role": f.role, "official": f.official} if f else None
+        if item:
+            yield item
 
 
 def _mine(deal_id, worker, **values):
@@ -561,7 +658,10 @@ def link_deal(deal_id, report):
 def get_profile(team):
     with Session(engine) as s:
         p = s.get(Profile, team)
-        return json.loads(p.data) if p else {}
+        data = json.loads(p.data) if p else {}
+    if "sectors" not in data and config.FOCUS_SECTORS:  # until the team chooses its own in Fund settings
+        data["sectors"] = list(config.FOCUS_SECTORS)
+    return data
 
 
 def save_profile(team, data):

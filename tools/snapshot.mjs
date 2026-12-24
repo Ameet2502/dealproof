@@ -22,7 +22,7 @@ export async function take(url, now = new Date()) {
   const b = await ask(url, { do: 'board' });
   if (b.closed) return { closed: true }; // the owner made the page private, so no copy is published
   if (!Array.isArray(b.startups) || b.owner || b.keys) throw new Error('That is not the guest list.');
-  const board = { saved: now.toISOString(), sectors: b.sectors || [], startups: b.startups, timeline: b.timeline || [], reports: b.reports || [], news: b.news || [], openings: b.openings || [], last: b.last || '' };
+  const board = { saved: now.toISOString(), sectors: b.sectors || [], startups: b.startups, timeline: b.timeline || [], reports: b.reports || [], news: b.news || [], openings: b.openings || [], vcs: b.vcs || [], funds: b.funds || [], deals: b.deals || [], rivals: b.rivals || [], where: b.where || '', stages: b.stages || '', last: b.last || '' };
   const reports = {};
   for (const name of board.reports.slice(0, 40)) {
     try { const r = await ask(url, { do: 'report', company: name }, 2); if (r.report) reports[name] = r.report; } catch (e) { console.log('::warning::Report on ' + name + ' was not saved. ' + e.message); }

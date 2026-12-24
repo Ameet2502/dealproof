@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from . import calls, demo, digest, extract, founders, fund, lead, llm, lps, market, outreach, packs, pipeline, rank, returns, scout, sourcing, terms, tracxn
+from . import bridge, calls, demo, digest, extract, firstlook, founders, fund, lead, llm, lps, market, outreach, packs, pipeline, rank, returns, scout, sourcing, terms, tracxn
 from .schema import Page
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples" / "demo"
@@ -120,7 +120,19 @@ def cases(model=None, live=False):
         except tracxn.NotConnected:
             return args == {"query": "seed Payments startups in India", "limit": 20}, "Builds a search within your daily credit limit and refuses a look-alike sign-in address"
 
-    out = [("Scout", scouted), ("Daily email", mailed), ("Tracxn agent", tracxned), ("Sourcing", sourced), ("Scorer", scored), ("Trend watch", trended), ("Lead agent", led),
+    def linked():
+        got = bridge.tidy({"Company Name": "Kisht Demo", "Overview": "Lending for school fees", "Sector": "Fintech", "Subsector": "Lending", "City": "Pune", "Latest Round Amount": "\u20b912 crore", "Date": "2026-12-20", "Lead Investor": "Sample Capital", "Source": "javascript:x"})
+        s = got | {"id": "a", "status": "new", "look": {"verdict": firstlook.CALL, "why": "x", "checks": []}}
+        return got["investors"] == "Sample Capital" and "news_url" not in got and bridge.answer(s)["view"] == firstlook.CALL and bridge.answer(s | {"deal_id": "d"}, headline="Go back to the founder first")["view"].startswith("Deck checked"), "Reads a VC Daily row, drops an unsafe link, and reports the first look and then the deck check"
+
+    def looked():
+        s = {"name": "Kisht Demo", "about": "Lending for school fees", "city": "Pune", "founders": "Asha Rao", "subsector": "Lending", "sector": "Fintech"}
+        good = firstlook.take(s, {}, _web("Kisht Demo raised Rs 12 crore. Kisht Demo was founded by Asha Rao in Pune. Kisht Demo has 400 customers."))
+        bad = firstlook.take(s, {}, _web("Kisht Demo was sued by lenders in Pune over unpaid dues."))
+        other = firstlook.take(s, {}, _web("Kisht Demo is a rock band from Leeds."))
+        return (good["verdict"], bad["verdict"], other["verdict"]) == (firstlook.CALL, firstlook.CARE, firstlook.LITTLE), "Tells a startup worth a call from one with a lawsuit, and ignores a namesake"
+
+    out = [("Scout", scouted), ("VC Daily link", linked), ("First look", looked), ("Daily email", mailed), ("Tracxn agent", tracxned), ("Sourcing", sourced), ("Scorer", scored), ("Trend watch", trended), ("Lead agent", led),
            ("Claim finder", lambda: (len(deal()["claims"]) == 2 and deal()["ask"] == 2e8, "Finds both checkable claims and the ₹20 crore ask")),
            ("Records reader", lambda: (any(f["key"] == "revenue" and f["period"] == "FY2025" and f["value"] == 15810000 for f in deal()["facts"]), "Reads ₹1.58 crore from a table in lakhs")),
            ("Company matcher", matched), ("Verifier", lambda: (claim("revenue")["status"] == claim("no_debt")["status"] == "contradicted", "Catches overstated revenue and a hidden loan")),

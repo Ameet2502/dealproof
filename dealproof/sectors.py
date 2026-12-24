@@ -53,7 +53,7 @@ MAP = {
     },
     "Education and law": {
         "Education": "edtech, education, upskilling, test prep, tutoring, learning platform",
-        "Law": "legaltech, legal tech, contract management, litigation, compliance software",
+        "Law": "legaltech, legal tech, legal ai, law firm software, legal research, case management for lawyers, contract review, contract management, e-discovery, ediscovery, litigation, compliance software",
     },
 }
 WORDS = [(sector, sub, [w.strip() for w in words.split(",")]) for sector, subs in MAP.items() for sub, words in subs.items()]
