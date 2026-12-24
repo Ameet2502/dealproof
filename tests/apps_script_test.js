@@ -598,6 +598,28 @@ const tests = {
     assert.equal(ask([{ n: 1, name: 'Bitesdemo', does: 'Delivers food fast' }], page).about, 'Delivers food fast');
     const w = world({ keys: { TAVILY_API_KEY: 'a' }, web: (u, o, res) => res(200, { results: ['https://n.example/page/9', 'https://n.example/tag/ai/', 'https://n.example/2026/12/story'].map(url => ({ title: 't', url, content: 'x'.repeat(40) })) }) }); assert.deepEqual(w.box.search('q', 0, []).map(x => x.url), ['https://n.example/2026/12/story']);
   },
+  'investor names and fund sizes, new and already saved'() {
+    const w = world({}), b = w.box; b.setup();
+    const f = s => [...b.firms(s, 'X')];
+    assert.deepEqual(f('New York-based FJ Labs'), ['FJ Labs']); assert.deepEqual(f('Suzuki Motor Corporation-backed Next Bharat'), ['Next Bharat']); assert.deepEqual(f('Eicher Motors Joins As Strategic'), ['Eicher Motors']);
+    assert.deepEqual(f('Tracxn, Better Capital'), ['Better Capital']); assert.deepEqual(f('Demoziva cofounders Asha Rao'), []); assert.deepEqual(f('Elevation Investors'), ['Elevation Investors']); assert.deepEqual(f('First Round Capital'), ['First Round Capital']); assert.deepEqual(f('Beenext'), ['Beenext']);
+    assert.deepEqual([...b.money('from investors 8 and Rs 5 crore')].map(x => x.text), ['₹5 crore']);
+    const fund = (title, summary = '') => b.fundFrom({ title, summary, body: '', url: 'https://n.example/a', date: Date.now() });
+    assert.equal(fund('VC Firm Closes $45 Million Fund to Link AI Startups to Japan'), null); assert.equal(fund('Fintech-focused VC firm closes $75 million debut fund'), null);
+    assert.equal(fund('Hanademo Partners closes $580 billion fund'), null); assert.equal(fund('Hanademo Partners closes $580 million fund').size, '$580 million');
+    assert.equal(fund('Tridemo Advisors closes second fund at Rs 275 crore', 'Tridemo, which invests in B2B technology businesses, has closed its second fund at Rs 275 crore, exceeding its target.').focus, 'B2B technology businesses');
+    const put = (n, r) => w.tabs[n].getRange(w.tabs[n].getLastRow() + 1, 1, 1, r.length).setValues([r]), col = (n, c) => w.tabs[n].getRange(2, c, w.tabs[n].getLastRow() - 1, 1).getValues().map(r => r[0]);
+    const s = Object.fromEntries(['Date', 'Company Name', 'Source'].map((h, i) => [h, ['2026-12-24', 'Loopdemo', 'https://n.example/l'][i]])), heads = w.tabs.Startups.getRange(1, 1, 1, 27).getValues()[0]; put('Startups', heads.map(h => s[h] || ''));
+    const d = (vc, co) => put('Deals', ['2026-12-24', vc, co, 'Led', '$5 million', 'Seed', 'AI', 'USA', 'https://n.example/l', '2026-12-24']);
+    d('New York-based FJ Labs', 'Asha Rao\'s Loopdemo'); d('Tracxn', 'Plazdemo'); d('Next Demo Capital', 'Plazdemo');
+    const g = (vc, size) => put('Funds', ['2026-12-24', vc, 'Fund', size, 'Closed', '', 'https://n.example/f', '2026-12-24']); g('Firm', '$45 million'); g('Hanademo Partners', '$580 billion'); g('Mudemo Partners', '$120 million');
+    put('VCs', ['Tracxn', 1, 0, 'Plazdemo', '', '', '', '', '2026-12-24', '']); put('VCs', ['My Own Demo VC', '', '', '', '', '', '', '', '', 'met them']);
+    b.setup();
+    assert.deepEqual(col('Deals', 2), ['FJ Labs', 'Next Demo Capital']); assert.deepEqual(col('Deals', 3), ['Loopdemo', 'Plazdemo']);
+    assert.deepEqual(col('Funds', 2), ['Hanademo Partners', 'Mudemo Partners']); assert.deepEqual(col('Funds', 4), ['Not public', '$120 million']);
+    assert.deepEqual([...col('VCs', 1)].sort(), ['FJ Labs', 'Hanademo Partners', 'Mudemo Partners', 'My Own Demo VC', 'Next Demo Capital'], 'your own line stays');
+    const before = JSON.stringify([col('Deals', 2), col('VCs', 1)]); b.setup(); assert.equal(JSON.stringify([col('Deals', 2), col('VCs', 1)]), before, 'a second run changes nothing');
+  },
 };
 let bad = 0;
 for (const [name, t] of Object.entries(tests)) { try { t(); console.log('PASS  ' + name); } catch (e) { bad++; console.log('FAIL  ' + name + '\n      ' + (e.stack || e).split('\n').slice(0, 6).join('\n      ')); } }

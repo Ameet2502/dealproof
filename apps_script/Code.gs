@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.3.1'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.3.2'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -156,6 +156,7 @@ function setup() {
   if (!('Sectors you can use' in have)) settings.appendRow(['Sectors you can use', '', SECTORS.map(function (s) { return s[0] + ': ' + s[1].map(function (b) { return b[0]; }).join(', '); }).join('\n')]);
   fillCountries(book);
   dropdowns(book);
+  track(book, [], []); // puts right what an older version saved
   turnOff(true);
   ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(7).nearMinute(48).inTimezone(ZONE).create();
   if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'chatCell'; })) ScriptApp.newTrigger('chatCell').forSpreadsheet(book).onEdit().create();
@@ -496,7 +497,7 @@ function gather() {
 
 // ---------------------------------------------------- reading stories
 
-const MONEY = /(₹|Rs\.?|INR|US\$|USD|(?:HK|NZ|[ACS])\$|\$|€|EUR|£|GBP)?\s*(\d[\d,]*(?:\.\d+)?)[\s-]*(crores?|crs?|lakhs?|lacs?|million|billion|mn|bn|[MB])?(?![A-Za-z0-9])/gi;
+const MONEY = /(₹|(?<![A-Za-z])Rs\.?|INR|US\$|USD|(?:HK|NZ|[ACS])\$|\$|€|EUR|£|GBP)?\s*(\d[\d,]*(?:\.\d+)?)[\s-]*(crores?|crs?|lakhs?|lacs?|million|billion|mn|bn|[MB])?(?![A-Za-z0-9])/gi;
 const RAISED = /^(.{2,70}?)\s+(?:raises|raised|secures|secured|bags|bagged|lands|nets|gets|closes|picks up|receives|garners|mops up|collects|hauls in|grabs|pulls in|completes)\s+(.*(?:[₹$€£]|\bUSD|\bEUR|\bGBP|\bRs|\bINR|\bfunding\b|\bseed\b|\bseries\b|\bround\b|\bcrore\b|\bcr\b|\bmillion\b|\bmn\b).*)$/i;
 const BACKED = /^(\w.{1,50}?)\s+(?:co-?leads?|leads?|led|invests?|invested|backs)\s+(.*?(?:[₹$€£]|\bRs|\bINR|\bseed\b|\bseries\b).*?)\s+(?:in|of)\s+(.+)$/i;
 const KIND = '(?:startup|platform|firm|maker|company|brand|app|provider|player|lender|insurer|retailer|marketplace|unicorn)';
@@ -585,8 +586,23 @@ function leadIn(text) {
   return hit || '';
 }
 /** "A Capital, B Ventures and C" as a list of names. */
+/** "New York-based FJ Labs" is FJ Labs. An unnamed "VC firm", or the site that printed the story, is no investor. */
+function firmName(n) {
+  n = String(n || '').replace(/^.*[\w.)]-(?:based|backed|headquartered|focus+ed)\s+(?=[A-Z0-9])/, '').replace(/\s+(?:[Jj]oin(?:s|ed)?|[Pp]articipat\w+|[Ii]nvest(?:s|ed)|[Ll]eads|[Ll]ed)\b.*$/, '').trim();
+  return /(?:^|[\s-])(?:firm|fund house)s?$/i.test(n) || /^(?:(?:angel|existing|new|other|several|early|private|strategic|global|local|unnamed) )?investors?$/i.test(n) || /\bco-?founders?\b/i.test(n) || /^(?:Tracxn|Crunchbase|PitchBook|Dealroom|Entrackr|Inc42|YourStory|VCCircle|TechCrunch|Unnamed|Undisclosed)\b/i.test(n) ? '' : n;
+}
+/** A fund size that can be true: it has a unit and is under 20 billion. A mix-up of currencies fails this. */
+function fundSize(text) {
+  const n = Number((String(text).match(/\d[\d,]*(?:\.\d+)?/) || [''])[0].replace(/,/g, '')), unit = /billion/.test(text) ? 1e9 : /million/.test(text) ? 1e6 : /crore/.test(text) ? 1e7 : /lakh/.test(text) ? 1e5 : 1, rupees = /₹/.test(text);
+  return n * unit >= 1e6 && n * unit <= (rupees ? 1.7e12 : 2e10);
+}
+/** What a fund invests in, without the rest of the sentence and never cut inside a word. */
+function shorter(aim) {
+  aim = String(aim || '').replace(/,\s+(?:has|have|had|is|while|after|with|which|it|exceed\w+)\b.*$/i, '');
+  return aim.length < 107 ? aim : aim.slice(0, 107).replace(/\s+\S*$/, '').replace(/[\s,]+$/, '');
+}
 function firms(text, company) {
-  return String(text || '').split(/,\s*(?:and\s+)?|\s+and\s+|\s+&\s+(?=[A-Z][\w-]*\s)|,?\s+as well as\s+/).map(function (n) { return plain(n, 60).replace(/^(?:the|both|also)\s+/i, '').replace(/['’]s$/, '').replace(/[\s,.;:]+$/, ''); })
+  return String(text || '').split(/,\s*(?:and\s+)?|\s+and\s+|\s+&\s+(?=[A-Z][\w-]*\s)|,?\s+as well as\s+/).map(function (n) { return plain(n, 60).replace(/^(?:the|both|also)\s+/i, '').replace(/['’]s$/, '').replace(/[\s,.;:]+$/, ''); }).map(firmName)
     .filter(function (n) { return n.length > 1 && /^(?:[A-Z0-9]|a16z)/.test(n) && !NOT_A_FIRM.test(n) && keyOf(n) !== keyOf(company) && !/\b(?:CEO|[Ff]ounders?|[Aa]ngel [Ii]nvestors?|[Aa]ngels)\b/.test(n); }).filter(once).slice(0, 12);
 }
 /** Investors from a list of tags. A tag with two plain words may be a person, so it needs a word that firms use. */
@@ -830,10 +846,11 @@ function fundFrom(x) {
   return tidyFund(x, name, bare, m[2] + ' ' + rest, '');
 }
 function tidyFund(x, name, words, status, focus) {
+  name = firmName(name);
   if (name.length < 2 || name.length > 50 || !/^(?:[A-Z0-9]|a16z)/.test(name) || /^(?:The|This|How|Why|What|Three|Two|Former|Govt|Government|Centre|Cabinet|Union|State|India|Europe|VCs?|Startups?)\b/i.test(name) || /\b(?:government|ministry|state|bank of|investors?|has|have|is)$/i.test(name)) return null;
-  const story = sentences(x.summary + ' ' + (x.body || '').slice(0, 2500)).filter(function (l) { return /\bfunds?\b|\bclose\b/i.test(l) && !/\bvalu\w+|\bworth\b|\bassets\b|\bAUM\b|\brevenue\b/i.test(l); }), cash = money(words)[0] || story.map(function (l) { return money(l)[0]; }).filter(Boolean)[0];
+  const story = sentences(x.summary + ' ' + (x.body || '').slice(0, 2500)).filter(function (l) { return /\bfunds?\b|\bclose\b/i.test(l) && !/\bvalu\w+|\bworth\b|\bassets\b|\bAUM\b|\brevenue\b/i.test(l); }), cash = money(words).concat(story.reduce(function (l, y) { return l.concat(money(y)); }, [])).filter(function (c) { return fundSize(c.text); })[0];
   const label = (words.match(/\b(?:Fund\s+(?:[IVX]+|\d+)|[IVX]+\s+[Ff]und)\b/) || words.match(/\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|debut|maiden|flagship|opportunity|growth|seed|new|latest)\s+(?:[A-Za-z-]+\s+){0,2}funds?\b/i) || [''])[0];
-  const aim = focus || (story.join(' ').match(/\b(?:invest(?:s|ing)? in|back(?:s|ing)?|focus(?:ed|es|ing)? on|support(?:s|ing)?)\s+([^.;]{8,110})/i) || [])[1] || '';
+  const aim = focus || shorter((story.join(' ').match(/\b(?:invest(?:s|ing)? in|back(?:s|ing)?|focus(?:ed|es|ing)? on|support(?:s|ing)?)\s+([^.;]{8,160})/i) || [])[1]);
   if (!cash && !/\bclose\b|\blaunch/i.test(status)) return null;
   return { vc: name, fund: label ? plain(label.charAt(0).toUpperCase() + label.slice(1), 60) : 'Fund', size: cash ? cash.text : 'Not public', status: /\b(?:eyes|targets?|seeks|plans|files|looks|looking|talks|to raise|to launch|wants|is raising)\b/i.test(status) ? 'Target' : /first close|interim close/i.test(status) ? 'First close' : /clos/i.test(status) ? 'Closed' : /launch|unveil|announc|float|debut|rolls|sets up/i.test(status) ? 'Launched' : 'Raised', focus: plain(aim, 110), url: x.url, when: dateOf({ when: x.when || (x.date ? iso(x.date) : ''), url: x.url }) || iso(Date.now()) };
 }
@@ -863,12 +880,32 @@ function readFunds(stories, s, notes, late) {
 /** The same firm under two spellings: "Peak XV" and "Peak XV Partners". */
 function vcKey(n) { const k = String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), short = k.replace(/(?:\s+(?:partners|india|llp|llc|vc|group|management|advisors))+$/, ''); return (short || k).replace(/ /g, ''); }
 
+/** Lines the script saved earlier under a wrong name or size are put right by today's rules. Startups you renamed take their new name here too. */
+function tidyLists(book) {
+  let changed = 0;
+  const known = knownStartups(book).map(function (c) { return c.name; });
+  ['Deals', 'Funds'].forEach(function (name) {
+    const tab = book.getSheetByName(name), n = tab ? tab.getLastRow() - 1 : 0;
+    if (n < 1) return;
+    const rows = tab.getRange(2, 1, n, TABS[name].length).getValues(), set = function (i, col, v) { tab.getRange(i + 2, col + 1).setValues([[v]]); rows[i][col] = v; changed++; };
+    for (let i = n - 1; i >= 0; i--) {
+      const r = rows[i], vc = String(r[1] || ''), good = firmName(vc);
+      if (vc && !good) { tab.deleteRows(i + 2, 1); changed++; continue; }
+      if (good !== vc) set(i, 1, good);
+      if (name === 'Funds') { if (/\d/.test(r[3]) && !fundSize(r[3])) set(i, 3, 'Not public'); if (shorter(r[5]) !== String(r[5] || '')) set(i, 5, shorter(r[5])); continue; }
+      const co = String(r[2] || ''), now = known.indexOf(co) < 0 && known.filter(function (k) { return k.length > 3 && co.length > k.length + 1 && /[\s-]/.test(co.charAt(co.length - k.length - 1)) && co.slice(-k.length) === k && /(?:['’]s|-[a-z]+)\s+$/.test(co.slice(0, -k.length)); })[0];
+      if (now) set(i, 2, now);
+    }
+  });
+  return changed;
+}
+
 /** Adds what was read to Deals and Funds, without repeats, then works out the VCs tab again. */
 function track(book, read, funds) {
   const today = iso(Date.now()), text = function (v) { return v instanceof Date ? iso(v) : String(v).replace(/^'/, ''); }, time = function (d) { return Date.parse(String(d).length === 7 ? d + '-15' : d); };
   const have = function (name) { const tab = book.getSheetByName(name), n = tab ? tab.getLastRow() - 1 : 0; return n > 0 ? tab.getRange(2, 1, n, TABS[name].length).getValues().map(function (r) { return r.map(text); }) : []; };
   if (!book.getSheetByName('Deals') || !book.getSheetByName('Funds') || !book.getSheetByName('VCs')) return { deals: [], funds: [] };
-  const deals = have('Deals'), money2 = have('Funds'), spelled = {}, newDeals = [], newFunds = [];
+  const fixed = tidyLists(book), deals = have('Deals'), money2 = have('Funds'), spelled = {}, newDeals = [], newFunds = [];
   deals.concat(money2).forEach(function (r) { spelled[vcKey(r[1])] = spelled[vcKey(r[1])] || r[1]; });
   const name = function (n) { const k = vcKey(n); return (spelled[k] = spelled[k] || n); };
   knownStartups(book).filter(function (c) { return !c.own && (c.lead || c.investors); }).map(function (c) { return { name: c.name, lead: c.lead, investors: firms(c.investors, c.name), amount: c.amount, stage: c.stage, sector: c.field, country: c.country, url: c.url, when: dateOf({ url: c.url }) || c.day }; }).concat((read || []).filter(function (x) { return x.amount || x.stage; })).forEach(function (x) {
@@ -892,13 +929,13 @@ function track(book, read, funds) {
   const of = function (n) { const k = vcKey(n); return (by[k] = by[k] || { name: n, deals: [], funds: [] }); };
   newDeals.concat(deals).forEach(function (r) { of(r[1]).deals.push(r); });
   newFunds.concat(money2).forEach(function (r) { of(r[1]).funds.push(r); });
-  if (!newDeals.length && !newFunds.length && old.length) return { deals: [], funds: [] };
+  if (!newDeals.length && !newFunds.length && !fixed && old.length) return { deals: [], funds: [] };
   const top = function (list, most) { const n = {}; list.filter(Boolean).forEach(function (v) { n[v] = (n[v] || 0) + 1; }); return Object.keys(n).sort(function (a, b) { return n[b] - n[a]; }).slice(0, most).join(', '); };
   const rows = Object.keys(by).map(function (k) {
     const v = by[k]; v.deals.sort(newest); v.funds.sort(newest);
     const f = v.funds[0], last = [v.deals[0] && v.deals[0][0], f && f[0]].filter(Boolean).sort().pop() || '';
     return [v.name, v.deals.length, v.deals.filter(function (d) { return d[3] === 'Led'; }).length, plain(v.deals.map(function (d) { return d[2]; }).filter(function (n, i, l) { return l.indexOf(n) === i; }).slice(0, 12).join(', '), 300), top(v.deals.map(function (d) { return d[6]; }), 3), top(v.deals.map(function (d) { return stageGroup(d[5]); }), 3), top(v.deals.map(function (d) { return d[7]; }), 4), f ? [f[3] === 'Not public' ? '' : f[3], f[4].toLowerCase(), f[0].slice(0, 7)].filter(Boolean).join(', ') : '', "'" + last, note2[k] ? note2[k][9] : ''];
-  }).concat(old.filter(function (r) { return r[0] && !by[vcKey(r[0])]; })).sort(function (a, b) { return a[8] < b[8] ? 1 : a[8] > b[8] ? -1 : b[1] - a[1]; });
+  }).concat(old.filter(function (r) { return r[0] && !by[vcKey(r[0])] && (r[9] || (!Number(r[1]) && !r[7])); })).sort(function (a, b) { return a[8] < b[8] ? 1 : a[8] > b[8] ? -1 : b[1] - a[1]; });
   add(book, 'VCs', rows);
   if (old.length) tab.deleteRows(2 + rows.length, old.length); // the older version of the same list
   return { deals: newDeals, funds: newFunds };
