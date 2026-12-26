@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.5.1'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.5.2'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -777,6 +777,7 @@ function ai(prompt, text, s) {
     for (const model of list) {
       const rest = 'REST_' + a.key + '_' + model;
       if (Number(store.getProperty(rest) || 0) > Date.now()) { said.push(label + ' is resting'); continue; }
+      if (QUOTA !== null && BEGIN && Date.now() - BEGIN > 4.7 * 60000) { said.push('no time left in this step'); break; } // an answer can take a minute, and Google stops a run at 6
       const asked = Date.now(), late = function () { if (Date.now() - asked < 40000) return false; store.setProperty('SLOW_' + a.key, String(Date.now() + 900000)); return true; };
       try {
         const r = UrlFetchApp.fetch(a.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + key(a.key) },
@@ -2184,20 +2185,24 @@ function readFilters(book) {
 
 /** One step of the run. Google calls it again until it is done. */
 function bestNext() {
-  bestClear();
   const b = bestState(), store = PropertiesService.getScriptProperties();
-  if (!b) return;
+  if (!b) { bestClear(); return; }
+  bestSoon(7 * 60000); // Google ends a run after 6 minutes without a word. Then this one takes over
   const cache = CacheService.getScriptCache();
   if (cache.get('REPORT')) { bestSoon(4 * 60000); return; } // a report or a competitor check is using the free AI
   cache.put('REPORT', '1', 330);
   const begin = BEGIN = Date.now(), notes = [], s = readSettings(), plan = quota(s), book = SpreadsheetApp.getActive();
   let wait = 60000;
   QUOTA = Math.min(Math.max(plan.limit - plan.used, 0), 60); // it may use the month's searches that are left, up to 60 in one step
-  const had = QUOTA;
+  let had = QUOTA;
+  const save = function () { // after every piece of work, so that nothing is done twice
+    const now = quota(s); store.setProperty('SEARCHES', JSON.stringify({ month: now.month, used: now.used + had - QUOTA })); had = QUOTA;
+    b.seen = Date.now(); if (bestState()) store.setProperty('BEST', JSON.stringify(b));
+  };
   try {
     const f = readFilters(book), more = plan.limit - plan.used > QUOTA, late = function () { return Date.now() - begin > BEST_MS || (more && QUOTA <= 0 && (b.step === 'find' || b.step === 'research')); }; // the next step gets its own 60 searches
     let busy = false;
-    while (!late() && b.step !== 'done' && !busy) busy = !bestStep(b, f, book, s, notes, late);
+    while (!late() && b.step !== 'done' && !busy) { busy = !bestStep(b, f, book, s, notes, late); save(); }
     if (busy) { // the free AI has used up its minute or its day
       b.waits++;
       wait = b.waits < 6 ? 5 * 60000 : 30 * 60000;
@@ -2209,12 +2214,11 @@ function bestNext() {
     note('Best of 20 had a problem while ' + bestWhere(b) + ': ' + e.message);
     if (b.fails > 3) { store.deleteProperty('BEST'); note('Best of 20 stopped after 4 failed tries. Start it again from the VC Daily menu.'); b.step = 'done'; }
   } finally {
-    const now = quota(s); store.setProperty('SEARCHES', JSON.stringify({ month: now.month, used: now.used + had - QUOTA })); QUOTA = null; DEEP = false; cache.remove('REPORT');
+    save(); QUOTA = null; DEEP = false; cache.remove('REPORT');
   }
-  if (b.step === 'done') { store.deleteProperty('BEST'); return; }
-  b.seen = Date.now();
-  if (!bestState()) return; // stopped from the menu meanwhile
-  store.setProperty('BEST', JSON.stringify(b)); bestSoon(wait);
+  if (b.step === 'done') { store.deleteProperty('BEST'); bestClear(); return; }
+  if (!bestState()) { bestClear(); return; } // stopped from the menu meanwhile
+  bestSoon(wait);
 }
 
 /** Does one small piece of work. False means the AI is busy and the same piece must be tried again later. */

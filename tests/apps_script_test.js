@@ -709,6 +709,12 @@ const tests = {
     m.w.tabs.Filters.rows.splice(3, 2); b.bestStart(); m.go(90); const H = m.w.tabs['Long list'].rows[0], L = m.w.tabs['Long list'].rows.slice(1).map(r => Object.fromEntries(H.map((h, i) => [h, r[i]])));
     assert.equal(L.filter(x => x.Filter === 'AI' && x['Found Through'] === 'Y Combinator').length, 5, 'at most a quarter'); assert.equal(L.filter(x => x.Filter === 'AI').length, 20); assert.equal(L.find(x => x['Company Name'] === 'Yafin').Filter, 'Fintech'); assert(L.filter(x => x['Found Through'] === 'Y Combinator').every(x => x['Latest Round'] === '' && x.Fundamentals === ''), 'nothing is made up');
   },
+  'best of 20: a step that Google cuts off goes on by itself'() {
+    const m = bestWorld({ quick: true }), w = m.w; w.box.setup(); w.tabs.Filters.rows.splice(3, 2); w.box.bestStart(); const real = w.box.bestStep; let n = 0, kept = '';
+    w.box.bestStep = (...a) => { if (++n === 6) { kept = w.props.BEST; assert(w.triggers.includes('bestNext'), 'the next step is already waiting'); } return real(...a); };
+    w.box.bestNext(); const b = JSON.parse(kept); assert(b.turn > 0 || b.at > 0, 'what is done is saved after each piece: ' + kept); w.box.bestStep = real;
+    w.props.BEST = kept; m.go(90); assert.equal(w.tabs['Long list'].rows.length, 41); assert(!w.props.BEST && !w.triggers.includes('bestNext')); assert.equal(JSON.parse(w.props.SEARCHES).used, w.asked.filter(u => u.includes('tavily')).length, 'each search is counted once');
+  },
   'best of 20: APAC is searched country by country'() {
     const b = world({}).box, places = b.geography('APAC'), has = c => places.some(p => p.country === c); assert(has('India') && has('Singapore') && has('Australia') && has('Japan') && !has('USA')); assert.equal(b.geography('Asia Pacific').length, places.length);
     const asks = b.bestAsks({ sector: 'Fintech', what: 'fintech', places, stages: [] }).map(a => a.q); for (const c of ['India', 'Singapore', 'Indonesia', 'Australia', 'Japan', 'South Korea']) assert(asks.some(q => q.endsWith(' ' + c)), c + ' is searched'); assert(!asks.some(q => /,|undefined/.test(q)), asks.join('\n')); assert(asks.every(q => q.length < 110));
