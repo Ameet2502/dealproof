@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.5.0'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.5.1'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -121,6 +121,7 @@ const PLACES = [
 const REGIONS = {
   Europe: ['UK', 'Germany', 'France', 'Netherlands', 'Sweden', 'Denmark', 'Norway', 'Finland', 'Spain', 'Portugal', 'Italy', 'Switzerland', 'Austria', 'Belgium', 'Ireland', 'Poland', 'Estonia'], Nordics: ['Sweden', 'Denmark', 'Norway', 'Finland'],
   'Southeast Asia': ['Singapore', 'Indonesia', 'Vietnam', 'Malaysia', 'Philippines', 'Thailand'], 'South Asia': ['India', 'Pakistan', 'Bangladesh'], Asia: ['India', 'Singapore', 'Indonesia', 'Vietnam', 'Malaysia', 'Philippines', 'Thailand', 'Pakistan', 'Bangladesh', 'Japan', 'South Korea', 'China'],
+  APAC: ['India', 'Singapore', 'Indonesia', 'Australia', 'Japan', 'South Korea', 'Vietnam', 'Malaysia', 'Philippines', 'Thailand', 'China', 'Bangladesh', 'Pakistan'],
   'Middle East': ['UAE', 'Saudi Arabia', 'Israel', 'Turkey', 'Egypt'], Africa: ['Nigeria', 'Kenya', 'South Africa', 'Egypt', 'Ghana'], 'Latin America': ['Brazil', 'Mexico', 'Colombia', 'Argentina'], 'North America': ['USA', 'Canada'],
 };
 const STAGES = ['Pre-seed', 'Seed', 'Series A', 'Series B', 'Series C or later'];
@@ -665,7 +666,7 @@ function geography(v) {
   const out = [], parts = (Array.isArray(v) ? v : String(v || '').split(/,|\/|\s+(?:and|or)\s+/i)).map(function (p) { return plain(p, 40).replace(/^the\s+/i, ''); }).filter(Boolean);
   for (const p of parts) {
     if (/^(?:global|globally|world|worldwide|anywhere|international|any|all|everywhere)$/i.test(p)) return [];
-    const region = Object.keys(REGIONS).filter(function (r) { return same(r, p) || (r === 'Europe' && /^(?:EU|european)$/i.test(p)) || (r === 'Latin America' && /^latam$/i.test(p)) || (r === 'Southeast Asia' && /^(?:SEA|south.?east asia)$/i.test(p)); })[0];
+    const region = Object.keys(REGIONS).filter(function (r) { return same(r, p) || (r === 'Europe' && /^(?:EU|european)$/i.test(p)) || (r === 'Latin America' && /^latam$/i.test(p)) || (r === 'APAC' && /^(?:asia.?pacific|apj)$/i.test(p)) || (r === 'Southeast Asia' && /^(?:SEA|south.?east asia)$/i.test(p)); })[0];
     if (region) { REGIONS[region].forEach(function (c) { out.push({ country: c, city: '' }); }); continue; }
     let hit = null;
     PLACES.some(function (q) { const c = q[2].filter(function (n) { return same(n, p); })[0]; if (c || new RegExp('^(?:' + q[1] + ')$', 'i').test(p) || same(q[3], p)) hit = { country: q[0], city: c || '' }; return !!hit; });
@@ -2288,7 +2289,7 @@ function bestFind(b, f, book, s, notes, late) {
 /** Young startups from the open copy of Y Combinator's directory, which is renewed every day and needs no key. The largest teams come first. */
 function ycStartups(f, notes) {
   const now = new Date(), names = [], out = [], seasons = ['winter', 'spring', 'summer', 'fall'];
-  for (let i = 0, y = now.getFullYear(), q = Math.floor(now.getMonth() / 3); i < 5; i++) { names.push(seasons[q] + '-' + y); if (--q < 0) { q = 3; y--; } }
+  for (let i = 0, y = now.getFullYear(), q = Math.floor(now.getMonth() / 3); i < (f.places.length ? 12 : 5); i++) { names.push(seasons[q] + '-' + y); if (--q < 0) { q = 3; y--; } }
   names.forEach(function (n) {
     let list = [];
     try { const r = UrlFetchApp.fetch('https://raw.githubusercontent.com/yc-oss/api/main/batches/' + n + '.json', { muteHttpExceptions: true }); if (r.getResponseCode() === 200) list = JSON.parse(r.getContentText()); } catch (e) { notes.push('The Y Combinator list didn\'t answer'); }
@@ -2358,9 +2359,12 @@ function foundersIn(line, name) {
 function bestAsks(f) {
   const where = !f.places.length ? '' : f.places.length > 5 ? placeNames(f.places) : f.places.map(function (p) { return p.city || p.country; }).slice(0, 3).join(' '), stage = f.stages.length ? f.stages[0].replace(' or later', '') : '', j = function (parts) { return parts.filter(Boolean).join(' '); };
   const news = { news: true, full: true, many: 13 }, web = { full: true, many: 13, country: f.places.length === 1 ? f.places[0].country : '' }, subs = SECTORS.reduce(function (all, x) { return all.concat(same(x[0], f.sector) ? x[1].map(function (y) { return y[0]; }) : []); }, []);
-  return [{ q: j([f.what, 'startup raises', stage || 'seed', 'funding', where]), days: 120, more: news }, { q: j([f.what, 'startup', stage || 'Series A', 'round led by', where]), days: 180, more: news }]
+  const all = [{ q: j([f.what, 'startup raises', stage || 'seed', 'funding', where]), days: 120, more: news }, { q: j([f.what, 'startup', stage || 'Series A', 'round led by', where]), days: 180, more: news }]
     .concat(subs.slice(0, 4).map(function (n) { return { q: j([n, f.sector === n ? '' : f.sector, 'startup raises funding', where]), days: 240, more: news }; }))
     .concat([{ q: j(['promising', f.what, 'startups to watch 2026', where]), days: 0, more: web }, { q: j(['Y Combinator 2026', f.what, 'startup founders', where]), days: 0, more: web }, { q: j([f.what, 'startup revenue growth customers founded', where]), days: 365, more: news }, { q: j(['fastest growing', f.what, 'startups revenue', where]), days: 0, more: web }, { q: j([f.what, 'startup pre-seed raises', where]), days: 365, more: news }, { q: j(['startup', f.what, 'Series B funding', where]), days: 365, more: news }, { q: j([f.what, 'startup', where || 'Europe', 'raises']), days: 365, more: news }, { q: j([f.what, 'startup', where || 'India', 'raises']), days: 365, more: news }, { q: j(['new', f.what, 'startups launched 2026', where]), days: 0, more: web }]);
+  if (f.places.length <= 5) return all;
+  const wide = f.places.map(function (p) { return p.city || p.country; }).filter(once), rest = wide.filter(function (c) { return c !== 'India'; }), spots = rest.length < wide.length ? rest.reduce(function (l, c) { return l.concat(['India', c]); }, []) : wide; // India gets every other search when it is in the region. // a wide region is searched one country at a time, or only its largest one shows up
+  return all.concat(all.slice(0, 6)).map(function (a, i) { return Object.assign({}, a, { q: (where ? a.q.split(where).join('') : a.q).replace(/\s+/g, ' ').trim() + ' ' + spots[i % spots.length] }); });
 }
 
 /**

@@ -709,6 +709,11 @@ const tests = {
     m.w.tabs.Filters.rows.splice(3, 2); b.bestStart(); m.go(90); const H = m.w.tabs['Long list'].rows[0], L = m.w.tabs['Long list'].rows.slice(1).map(r => Object.fromEntries(H.map((h, i) => [h, r[i]])));
     assert.equal(L.filter(x => x.Filter === 'AI' && x['Found Through'] === 'Y Combinator').length, 5, 'at most a quarter'); assert.equal(L.filter(x => x.Filter === 'AI').length, 20); assert.equal(L.find(x => x['Company Name'] === 'Yafin').Filter, 'Fintech'); assert(L.filter(x => x['Found Through'] === 'Y Combinator').every(x => x['Latest Round'] === '' && x.Fundamentals === ''), 'nothing is made up');
   },
+  'best of 20: APAC is searched country by country'() {
+    const b = world({}).box, places = b.geography('APAC'), has = c => places.some(p => p.country === c); assert(has('India') && has('Singapore') && has('Australia') && has('Japan') && !has('USA')); assert.equal(b.geography('Asia Pacific').length, places.length);
+    const asks = b.bestAsks({ sector: 'Fintech', what: 'fintech', places, stages: [] }).map(a => a.q); for (const c of ['India', 'Singapore', 'Indonesia', 'Australia', 'Japan', 'South Korea']) assert(asks.some(q => q.endsWith(' ' + c)), c + ' is searched'); assert(!asks.some(q => /,|undefined/.test(q)), asks.join('\n')); assert(asks.every(q => q.length < 110));
+    assert(b.bestAsks({ sector: 'Fintech', what: 'fintech', places: b.geography('India'), stages: [] }).every(a => /India/.test(a.q))); assert(b.bestAsks({ sector: 'Fintech', what: 'fintech', places: [], stages: [] }).length > 8);
+  },
   'best of 20: growth and scores are read carefully'() {
     const b = world({}).box; assert.equal(b.growthIn('Its revenue grew 3x last year.'), 200); assert.equal(b.growthIn('ARR rose by 140% in FY26.'), 140); assert.equal(b.growthIn('Users grew 5x.'), null); assert.equal(b.growthIn('It aims to grow revenue 10x.'), null); assert.equal(b.growthIn('Revenue doubled in a year.'), 100);
     const E = (l, u) => b.earned(l, u || 'https://n.example/a');
