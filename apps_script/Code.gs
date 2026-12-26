@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.4.4'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.4.5'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -45,8 +45,8 @@ const TABS = {
   'My list': ['Company Name', 'Website', 'Overview', 'Sector', 'City', 'Founders', 'Company Stage', 'Latest Round Amount', 'Lead Investor'],
   Filters: ['Filter', 'Sector', 'Geography', 'Stages', 'Looking For', 'How Many', 'Tracxn Feed', 'Use It'],
   'Tracxn picks': ['Paste the rows you copied from Tracxn under the right filter name. Company names alone are enough', '', '', '', '', '', '', ''],
-  'Best picks': ['Run', 'Rank', 'Company Name', 'Filter', 'View', 'Score', 'Known %', 'What It Does', 'Why It Wins', 'Strongest Argument Against', 'What Would Change My Mind', 'Ask The Founder', 'Country', 'Stage', 'Latest Round', 'Source', 'My Decision'],
-  'Long list': ['Run', 'Filter', 'Rank', 'Score', 'Known %', 'Company Name', 'What It Does', 'Country', 'City', 'Founders', 'Stage', 'Latest Round', 'Round Date', 'Investors', 'Revenue Or Profit', 'Fundamentals', 'Balance Sheet', 'Market', 'The Ask', 'Fit', 'Competition', 'Evidence', 'Why This Score', 'Main Risk', 'Sites Naming It', 'Found Through', 'Source', 'What The Pages Say', 'Checked On'],
+  'Best picks': ['Run', 'Rank', 'Company Name', 'Filter', 'View', 'Score', 'Known %', 'What It Does', 'Why It Wins', 'Strongest Argument Against', 'What Would Change My Mind', 'Ask The Founder', 'Country', 'Stage', 'Latest Round', 'Source', 'My Decision', 'Tracxn Link'],
+  'Long list': ['Run', 'Filter', 'Rank', 'Score', 'Known %', 'Company Name', 'What It Does', 'Country', 'City', 'Founders', 'Stage', 'Latest Round', 'Round Date', 'Investors', 'Revenue Or Profit', 'Fundamentals', 'Balance Sheet', 'Market', 'The Ask', 'Fit', 'Competition', 'Evidence', 'Why This Score', 'Main Risk', 'Sites Naming It', 'Found Through', 'Source', 'What The Pages Say', 'Checked On', 'Tracxn Link'],
   Log: ['Time', 'What happened'],
 };
 const DEFAULTS = [
@@ -168,6 +168,7 @@ function setup() {
   if (book.getSheetByName('Filters').getLastRow() < 2) book.getSheetByName('Filters').getRange(2, 1, FILTERS.length, FILTERS[0].length).setValues(FILTERS);
   const paste = book.getSheetByName('Tracxn picks');
   if (paste.getLastRow() < 2) { paste.getRange(2, 1, FILTERS.length * 32, 1).setValues([].concat.apply([], FILTERS.map(function (f) { return [[f[0]]].concat(Array.from({ length: 31 }, function () { return ['']; })); }))); paste.setColumnWidth(1, 320); }
+  addLinks(book);
   fillCountries(book);
   dropdowns(book);
   track(book, [], []); // puts right what an older version saved
@@ -2191,7 +2192,7 @@ function bestNext() {
   QUOTA = Math.min(Math.max(plan.limit - plan.used, 0), 60); // it may use the month's searches that are left, up to 60 in one step
   const had = QUOTA;
   try {
-    const f = readFilters(book), late = function () { return Date.now() - begin > BEST_MS; };
+    const f = readFilters(book), more = plan.limit - plan.used > QUOTA, late = function () { return Date.now() - begin > BEST_MS || (more && QUOTA <= 0 && (b.step === 'find' || b.step === 'research')); }; // the next step gets its own 60 searches
     let busy = false;
     while (!late() && b.step !== 'done' && !busy) busy = !bestStep(b, f, book, s, notes, late);
     if (busy) { // the free AI has used up its minute or its day
@@ -2250,7 +2251,7 @@ function bestFind(b, f, book, s, notes, late) {
       const k = keyOf(x.name);
       if (!k || have[k] || rows.length >= left || (from !== 'Tracxn picks' && ((f.early && isLate(x)) || (x.country && !placeFits(x, f.places)) || (f.places.length && !x.country) || (f.stages.length && f.stages.indexOf(stageGroup(x.stage)) < 0)))) return; // what you chose by hand is always taken
       have[k] = 1;
-      const o = { Run: b.run, Filter: f.name, 'Company Name': x.name, 'What It Does': x.about, Country: x.country, City: x.city, Founders: x.founders, Stage: x.stage, 'Latest Round': x.amount, 'Round Date': x.when || '', Investors: [x.lead].concat(x.investors || []).join(', ').split(/,\s*/).filter(Boolean).filter(once).join(', '), 'Revenue Or Profit': x.accounts, 'Found Through': from, Source: x.url, 'What The Pages Say': plain(x.web || '', 1200) };
+      const o = { Run: b.run, Filter: f.name, 'Company Name': x.name, 'What It Does': x.about, Country: x.country, City: x.city, Founders: x.founders, Stage: x.stage, 'Latest Round': x.amount, 'Round Date': x.when || '', Investors: [x.lead].concat(x.investors || []).join(', ').split(/,\s*/).filter(Boolean).filter(once).join(', '), 'Revenue Or Profit': x.accounts, 'Found Through': from, Source: x.url, 'What The Pages Say': plain(x.web || '', 1200), 'Tracxn Link': tracxnLink(x.name) };
       rows.push(TABS['Long list'].map(function (h) { return cell(o[h]); }));
     });
     if (rows.length) { const tab = book.getSheetByName('Long list'), at = tab.getLastRow() + 1; tab.getRange(at, 1, rows.length, rows[0].length).setValues(rows); left -= rows.length; }
@@ -2526,7 +2527,7 @@ function publicOnly(x, s) {
 function bestJudge(b, f, book, s, notes) {
   const rows = longRows(book).filter(function (x) { return x.Filter === f.name; }), part = rows.slice(b.turn, b.turn + 10);
   if (!part.length) {
-    rows.sort(function (p, q) { return q.Score - p.Score || q['Known %'] - p['Known %']; }).forEach(function (x, i) { x.Rank = i + 1; longSave(book, x); });
+    rows.sort(byNumbers).forEach(function (x, i) { x.Rank = i + 1; longSave(book, x); });
     b.at++; b.turn = 0; return true;
   }
   part.forEach(function (x) { bestScore(x, f, s, null); });
@@ -2548,6 +2549,20 @@ function bestJudge(b, f, book, s, notes) {
   });
   b.turn += 10;
   return true;
+}
+
+/** Startups that show revenue, growth or profit come first, then the higher score. A loss alone doesn't count as proof. */
+function byNumbers(p, q) { const proven = function (x) { return x.Fundamentals !== '' && Number(x.Fundamentals) >= 50 ? 1 : 0; }; return proven(q) - proven(p) || q.Score - p.Score || q['Known %'] - p['Known %']; }
+
+/** Opens the startup's page on Tracxn through a web search, so that you can read its financials there yourself. */
+function tracxnLink(name) { return name ? 'https://www.google.com/search?q=' + encodeURIComponent('site:tracxn.com "' + name + '"') : ''; }
+function addLinks(book) {
+  ['Best picks', 'Long list'].forEach(function (t) {
+    const tab = book.getSheetByName(t), n = tab ? tab.getLastRow() - 1 : 0, at = TABS[t].indexOf('Tracxn Link') + 1, names = TABS[t].indexOf('Company Name') + 1;
+    if (n < 1) return;
+    const who = tab.getRange(2, names, n, 1).getValues(), have = tab.getRange(2, at, n, 1).getValues();
+    if (have.some(function (r, i) { return !r[0] && who[i][0]; })) tab.getRange(2, at, n, 1).setValues(have.map(function (r, i) { return [r[0] || tracxnLink(String(who[i][0]))]; }));
+  });
 }
 
 /** The startup an AI answer is about, found by its name. Models often number their answers by rank, so the number alone is never trusted. */
@@ -2595,8 +2610,10 @@ function bestFinal(b, filters, book, s, notes) {
   const byRules = !picks.length;
   if (byRules) picks = pool.map(function (x, i) { return i; }).sort(function (p, q) { return pool[q].Score - pool[p].Score; }).slice(0, most).map(function (i) { return { i: i, view: 'Watch', why: pool[i]['Why This Score'], risk: pool[i]['Main Risk'], change: '', ask: '' }; });
   PropertiesService.getScriptProperties().deleteProperty('BEST_DRAFT');
-  const out = picks.map(function (p, i) { const x = pool[p.i]; return { Run: b.run, Rank: i + 1, 'Company Name': x['Company Name'], Filter: x.Filter, View: p.view, Score: x.Score, 'Known %': x['Known %'], 'What It Does': x['What It Does'], 'Why It Wins': p.why, 'Strongest Argument Against': p.risk, 'What Would Change My Mind': p.change, 'Ask The Founder': p.ask, Country: x.Country, Stage: x.Stage, 'Latest Round': x['Latest Round'], Source: x.Source }; });
+  const out = picks.map(function (p, i) { const x = pool[p.i]; return { Run: b.run, Rank: i + 1, 'Company Name': x['Company Name'], Filter: x.Filter, View: p.view, Score: x.Score, 'Known %': x['Known %'], 'What It Does': x['What It Does'], 'Why It Wins': p.why, 'Strongest Argument Against': p.risk, 'What Would Change My Mind': p.change, 'Ask The Founder': p.ask, Country: x.Country, Stage: x.Stage, 'Latest Round': x['Latest Round'], Source: x.Source, 'Tracxn Link': tracxnLink(x['Company Name']) }; });
   add(book, 'Best picks', out.map(function (o) { return TABS['Best picks'].map(function (h) { return o[h]; }); }));
+  const sorted = rows.slice().sort(function (p, q) { return p.Filter < q.Filter ? -1 : p.Filter > q.Filter ? 1 : p.Rank - q.Rank; });
+  book.getSheetByName('Long list').getRange(2, 1, sorted.length, TABS['Long list'].length).setValues(sorted.map(function (x) { return TABS['Long list'].map(function (h) { return cell(x[h]); }); })); // each filter in its order, best first
   const how = byRules ? 'The AI was busy for hours, so the built-in rules made this order. Treat it as a reading list.' : second ? 'The AI ranked the finalists, then a second pass attacked that ranking and corrected it.' : 'The AI ranked the finalists. The second, sceptical pass got no answer this time.';
   const counts = filters.map(function (f) { return f.name + ' ' + rows.filter(function (x) { return x.Filter === f.name; }).length + ' of ' + f.many; }).join(', ');
   bestMail(out, rows, how, counts, s);

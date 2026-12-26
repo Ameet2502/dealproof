@@ -665,7 +665,7 @@ const tests = {
     assert.deepEqual(got.AI.map(x => [x.name, x.stage, x.country, x.amount]), [['Handdemo', 'Seed', 'India', '$2.5 million'], ['Rowdemo', 'Series A', 'India', '$12 million']]);
     assert.deepEqual(got.Fintech.map(x => [x.name, x.stage, x.country]), [['Linedemo', 'Seed', 'India'], ['Nextdemo', 'Series A', '']]); assert.deepEqual(got.Consumer.map(x => x.name), ['Onlydemo', 'Namesdemo Foods']); assert(!got['Legal tech']);
     w.tabs.Filters.rows.splice(2, 3); w.box.bestStart(); m.go(); const H = w.tabs['Long list'].rows[0], L = w.tabs['Long list'].rows.slice(1);
-    assert.equal(L[0][H.indexOf('Company Name')], 'Handdemo', 'yours come first'); assert.equal(L.length, 20); assert(!m.heard.some(t => /Secret words/.test(t)), 'the AI sees only the name'); assert(!m.sent.some(q => /Secret words|voice agents that/.test(q)), 'and so does the search service'); assert(m.sent.some(q => /"Handdemo"/.test(q)));
+    assert(L.some(r => r[H.indexOf('Company Name')] === 'Handdemo'), 'yours are always taken'); assert.equal(L.length, 20); assert(!m.heard.some(t => /Secret words/.test(t)), 'the AI sees only the name'); assert(!m.sent.some(q => /Secret words|voice agents that/.test(q)), 'and so does the search service'); assert(m.sent.some(q => /"Handdemo"/.test(q)));
   },
   'best of 20: a wrong filter is explained, a crash is tried again, Sunday starts it'() {
     const m = bestWorld(); m.w.box.setup(); m.w.tabs.Filters.rows[1][1] = 'Spaceships'; m.w.tabs.Filters.rows[2][2] = 'Atlantis';
@@ -690,6 +690,15 @@ const tests = {
     const st = n => w.tabs.Startups.rows.find(r => r[1] === n)[H.indexOf('Status')]; assert.equal(st('Olddemo'), 'Passed'); assert.equal(st('Newdemo'), 'New'); assert.deepEqual([...b.savedStartups(b.SpreadsheetApp.getActive())].map(x => x.name), ['Newdemo']);
     const m = bestWorld({ late: 3 }); m.w.box.setup(); m.w.tabs.Filters.rows.splice(3, 2); m.w.box.bestStart(); m.go(90);
     const L = m.w.tabs['Long list'].rows.slice(1), K = m.w.tabs['Long list'].rows[0].indexOf('Company Name'); assert(!L.some(r => r[K] === 'Aidemo3'), 'a late one is left out'); assert.equal(L.filter(r => /^Ai/.test(r[K])).length, 20, 'and another one takes its place'); assert.equal(new Set(L.map(r => r[K])).size, L.length); assert(m.w.tabs.Log.rows.some(r => /left out .*Aidemo3/.test(r[1]))); assert(!m.w.props.BEST);
+  },
+  'best of 20: a used-up step goes on in the next one, proven numbers come first, Tracxn is one click away'() {
+    const m = bestWorld({ quick: true }), H = () => m.w.tabs['Long list'].rows[0]; m.w.box.setup(); m.w.tabs.Settings.rows.find(r => r[0] === 'Web searches per month')[1] = 900; m.w.tabs.Filters.rows.splice(3, 2); m.w.box.bestStart(); m.go(90);
+    const L = m.w.tabs['Long list'].rows.slice(1).map(r => Object.fromEntries(H().map((h, i) => [h, r[i]]))), used = JSON.parse(m.w.props.SEARCHES).used; assert(used > 40, 'searches ' + used);
+    assert.equal(L.length, 40); assert(L.every(x => x['Sites Naming It'] !== ''), 'each one was really looked up'); assert(!m.w.tabs.Log.rows.some(r => /used up/.test(r[1])));
+    for (const f of ['AI', 'Fintech']) { const F = L.filter(x => x.Filter === f); assert.deepEqual(F.map(x => x.Rank), F.map((_, i) => i + 1), 'the tab is in order'); const p = F.map(x => x.Fundamentals !== '' && x.Fundamentals >= 50); assert.equal(p.lastIndexOf(true), p.filter(Boolean).length - 1, 'proven numbers first'); }
+    assert.equal(L[0]['Tracxn Link'], 'https://www.google.com/search?q=' + encodeURIComponent(`site:tracxn.com "${L[0]['Company Name']}"`)); const P = m.w.tabs['Best picks'].rows; assert(P.slice(1).every(r => r[P[0].indexOf('Tracxn Link')].includes(r[2])));
+    P[1][P[0].indexOf('Tracxn Link')] = ''; m.w.box.setup(); assert(P[1][P[0].indexOf('Tracxn Link')].includes(P[1][2]), 'older rows get a link too');
+    const s = bestWorld({ quick: true }); s.w.box.setup(); s.w.tabs.Settings.rows.find(r => r[0] === 'Web searches per month')[1] = 8; s.w.tabs.Filters.rows.splice(3, 2); s.w.box.bestStart(); assert(s.go(60) < 40); assert(!s.w.props.BEST, 'with the month used up it still finishes'); assert(JSON.parse(s.w.props.SEARCHES).used <= 8);
   },
   'best of 20: growth and scores are read carefully'() {
     const b = world({}).box; assert.equal(b.growthIn('Its revenue grew 3x last year.'), 200); assert.equal(b.growthIn('ARR rose by 140% in FY26.'), 140); assert.equal(b.growthIn('Users grew 5x.'), null); assert.equal(b.growthIn('It aims to grow revenue 10x.'), null); assert.equal(b.growthIn('Revenue doubled in a year.'), 100);
@@ -731,7 +740,7 @@ function bestWorld(o = {}) {
     return res(404, {});
   };
   const w = world({ web: site, keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c', ...(o.tracxn ? { TRACXN_TOKEN: 'secret-tracxn' } : {}) } });
-  let off = 0; const fetch = w.box.UrlFetchApp.fetch; w.box.UrlFetchApp.fetch = (...a) => { off += 9000; return fetch(...a); }; // every request takes 9 seconds, so a run needs many steps
+  let off = 0; const fetch = w.box.UrlFetchApp.fetch; w.box.UrlFetchApp.fetch = (...a) => { off += o.quick ? 300 : 9000; return fetch(...a); }; // every request takes 9 seconds, so a run needs many steps
   w.box.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.now() + off); } static now() { return Date.now() + off; } };
   const go = (most = 60) => { let n = 0; while (w.props.BEST && n < most) { n++; const t0 = off; w.box.bestNext(); assert(off - t0 < 5.8 * 60000, 'one step took ' + (off - t0) / 1000 + ' s'); if (o.aiDown) for (const p of Object.keys(w.props)) if (p.startsWith('REST_')) w.props[p] = '0'; } return n; };
   return { w, go, heard, sent, call, get second() { return chosen.second; } };
