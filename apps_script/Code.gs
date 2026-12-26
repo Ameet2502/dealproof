@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.4.3'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.4.4'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -900,6 +900,11 @@ function vcKey(n) { const k = String(n || '').toLowerCase().replace(/[^a-z0-9]+/
 function tidyLists(book) {
   let changed = 0;
   const known = knownStartups(book).map(function (c) { return c.name; });
+  const list = book.getSheetByName('Startups'), H = TABS.Startups, many = list ? list.getLastRow() - 1 : 0;
+  if (many > 0) list.getRange(2, 1, many, H.length).getValues().forEach(function (r, i) { // an older version read archive pages, whose stories can be years old
+    if (!INDEX_PAGE.test(r[H.indexOf('Source')]) || r[H.indexOf('Status')] !== 'New' || r[H.indexOf('My Notes')]) return;
+    list.getRange(i + 2, H.indexOf('Status') + 1).setValues([['Passed']]); list.getRange(i + 2, H.indexOf('My Notes') + 1).setValues([['Old news: it came from an archive page, not from this month.']]); changed++;
+  });
   ['Deals', 'Funds'].forEach(function (name) {
     const tab = book.getSheetByName(name), n = tab ? tab.getLastRow() - 1 : 0;
     if (n < 1) return;
@@ -1149,7 +1154,9 @@ function named(line, name) {
 }
 
 /** The date a page or a line gives, as 2026-12-23, 2026-12 or an empty text. */
+const INDEX_PAGE = /\/(?:page\/\d+|tag|category|author)(?:\/|$)/; // a list of many stories, often years old, that carries today's date
 function dateOf(r) {
+  if (INDEX_PAGE.test(String(r.url))) return '';
   const t = Date.parse(r.when || ''), now = Date.now();
   if (t > 1.1e12 && t < now + 2 * 864e5) return /^\d{4}-\d\d$/.test(r.when) ? r.when : iso(t);
   const u = String(r.url).match(/\/(20[0-3]\d)\/(\d{1,2})(?:\/(\d{1,2}))?\//);
@@ -2044,7 +2051,7 @@ function readBoard(owner, s) {
       return o;
     });
   };
-  const why = TABS.Startups.indexOf('Why'), publicRow = function (r) { return !/on your list|from Tracxn/.test(r[why]); };
+  const why = TABS.Startups.indexOf('Why'), from = TABS.Startups.indexOf('Source'), publicRow = function (r) { return !/on your list|from Tracxn/.test(r[why]) && !INDEX_PAGE.test(r[from]); };
   return { sectors: String(s.Sectors || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean), startups: rows('Startups', 150, owner ? null : publicRow), timeline: times(owner, rows, book), reports: reportNames(book, owner), news: rows('News', 30), openings: rows('Openings', 20), vcs: rows('VCs', 250), funds: rows('Funds', 80), deals: rows('Deals', 500), rivals: rivalRows(owner, rows, book), where: placeNames(geography(s.Geography) || []), stages: (stages(s.Stages) || []).join(', '), last: PropertiesService.getScriptProperties().getProperty('LAST_SENT') || '' };
 }
 
@@ -2134,7 +2141,8 @@ function bestAgain() {
   if (!hasAi()) return 'Add a free Groq or Gemini key first: VC Daily menu, Add or change a key.';
   rows.forEach(function (x) { // reads the figures again from the lines that were kept
     const now = bestFigure(sentences(x['What The Pages Say']).map(function (l) { return earned(l, ''); }).filter(Boolean), x['Revenue Or Profit']);
-    if (now !== x['Revenue Or Profit']) { x['Revenue Or Profit'] = now; longSave(book, x); }
+    const later = laterStage(x, sentences(x['What The Pages Say']));
+    if (now !== x['Revenue Or Profit'] || later !== x.Stage) { x['Revenue Or Profit'] = now; x.Stage = later; longSave(book, x); }
   });
   store.deleteProperty('BEST_DRAFT');
   store.setProperty('BEST', JSON.stringify({ run: iso(Date.now()), step: 'judge', at: 0, turn: 0, waits: 0, fails: 0, seen: Date.now() }));
@@ -2209,8 +2217,9 @@ function bestNext() {
 function bestStep(b, filters, book, s, notes, late) {
   const f = filters[b.at];
   if (b.step === 'find') {
-    if (!b.turn && !b.at) { const tab = book.getSheetByName('Long list'), n = tab.getLastRow() - 1; if (n > 0) tab.deleteRows(2, n); } // a new run replaces the old list. Best picks keeps every run
+    if (!b.turn && !b.at && !b.refill) { const tab = book.getSheetByName('Long list'), n = tab.getLastRow() - 1; if (n > 0) tab.deleteRows(2, n); } // a new run replaces the old list. Best picks keeps every run
     if (!f) { b.step = 'research'; b.at = b.turn = 0; return true; }
+    if (b.refill && b.resumed !== b.at) { b.resumed = b.at; b.turn = (b.turns || {})[f.name] || 0; } // goes on with the searches that weren't used yet
     return bestFind(b, f, book, s, notes, late);
   }
   if (b.step === 'research') return bestResearch(b, filters, book, notes, late);
@@ -2232,16 +2241,16 @@ function longSave(book, x) { const H = TABS['Long list']; book.getSheetByName('L
 /** Finds startups for one filter: Tracxn first when a key is saved, then your own list and Sheet, then the web. */
 function bestFind(b, f, book, s, notes, late) {
   const all = longRows(book), have = {}, mine = all.filter(function (x) { return x.Filter === f.name; });
-  all.forEach(function (x) { have[keyOf(x['Company Name'])] = 1; });
+  all.forEach(function (x) { have[keyOf(x['Company Name'])] = 1; }); (b.out || []).forEach(function (k) { have[k] = 1; });
   let left = f.many - mine.length;
-  const next = function () { b.at++; b.turn = 0; return true; };
+  const next = function () { b.turns = b.turns || {}; b.turns[f.name] = b.turn; b.at++; b.turn = 0; return true; };
   const put = function (list, from) {
     const rows = [];
     list.forEach(function (x) {
       const k = keyOf(x.name);
       if (!k || have[k] || rows.length >= left || (from !== 'Tracxn picks' && ((f.early && isLate(x)) || (x.country && !placeFits(x, f.places)) || (f.places.length && !x.country) || (f.stages.length && f.stages.indexOf(stageGroup(x.stage)) < 0)))) return; // what you chose by hand is always taken
       have[k] = 1;
-      const o = { Run: b.run, Filter: f.name, 'Company Name': x.name, 'What It Does': x.about, Country: x.country, City: x.city, Founders: x.founders, Stage: x.stage, 'Latest Round': x.amount, 'Round Date': x.when || '', Investors: [x.lead].concat(x.investors || []).filter(Boolean).filter(once).join(', '), 'Revenue Or Profit': x.accounts, 'Found Through': from, Source: x.url, 'What The Pages Say': plain(x.web || '', 1200) };
+      const o = { Run: b.run, Filter: f.name, 'Company Name': x.name, 'What It Does': x.about, Country: x.country, City: x.city, Founders: x.founders, Stage: x.stage, 'Latest Round': x.amount, 'Round Date': x.when || '', Investors: [x.lead].concat(x.investors || []).join(', ').split(/,\s*/).filter(Boolean).filter(once).join(', '), 'Revenue Or Profit': x.accounts, 'Found Through': from, Source: x.url, 'What The Pages Say': plain(x.web || '', 1200) };
       rows.push(TABS['Long list'].map(function (h) { return cell(o[h]); }));
     });
     if (rows.length) { const tab = book.getSheetByName('Long list'), at = tab.getLastRow() + 1; tab.getRange(at, 1, rows.length, rows[0].length).setValues(rows); left -= rows.length; }
@@ -2272,7 +2281,54 @@ function bestFind(b, f, book, s, notes, late) {
 }
 
 /** Too late to enter early: Series C and beyond, or a round of more than about $100 million. */
-function isLate(x) { const n = size(x.amount || x['Latest Round'] || ''), rate = { '$': 1, '€': 1.1, '£': 1.3, '₹': 1 / 92 }; return stageGroup(x.stage || x.Stage || '') === 'Series C or later' || !!(n && n.n * (rate[n.in] || 1) > 1e8); }
+function isLate(x) {
+  const usd = function (n) { return n ? n.n * ({ '$': 1, '€': 1.1, '£': 1.3, '₹': 1 / 92 }[n.in] || 1) : 0; }, name = x.name || x['Company Name'] || '';
+  return stageGroup(x.stage || x.Stage || '') === 'Series C or later' || usd(size((money(x.amount || x['Latest Round'] || '')[0] || {}).text)) > 1e8 ||
+    sentences(x.web || x['What The Pages Say'] || '').some(function (l) { // "has raised $209M in total funding", "at a $1.6 billion valuation"
+      return name && l.length < 500 && named(l, name) && money(l).some(function (m) {
+        const n = usd(size(m.text)), before = l.slice(Math.max(0, m.at - 30), m.at), after = l.slice(m.at, m.at + 60);
+        return (n > 1e8 && (/\b(?:total(?:l?ing| raised| funding| equity)?|raised to date)\b[^,;]{0,12}$/i.test(before) || (/\brais\w+\b/i.test(l.slice(0, m.at)) && /^\S+(?:\s\w+)?\s+(?:in\s+total|total|to date|overall|altogether)\b/i.test(after)))) || (n >= 1e9 && (/\bvalu(?:ed|ation|ing)\b[^,;]{0,20}$/i.test(before) || /^\S+(?:\s\w+)?\s+(?:post-money\s+)?valuation\b/i.test(after)));
+      });
+    });
+}
+
+/** Found too late, last financed years ago, or in another country. What you chose by hand stays. */
+function tooLate(x, f) {
+  if (!f || x['Found Through'] === 'Tracxn picks' || x['Found Through'] === 'My list') return false;
+  const old = x['Round Date'] && Date.now() - Date.parse(String(x['Round Date']).length === 7 ? x['Round Date'] + '-15' : x['Round Date']) > 3 * 365 * 864e5;
+  return (f.early && (isLate(x) || !!old)) || (f.places.length > 0 && !!x.Country && !placeFits({ country: x.Country, city: x.City }, f.places));
+}
+
+/** Puts the last round right. A page that repeats an amount later doesn't make the round new, so the first page counts. A newer round replaces the older one. */
+function lastRound(x, rounds) {
+  const plainly = function (v) { return (money(v)[0] || { text: '' }).text; }, amount = plainly(x['Latest Round']), mark = (size(amount) || {}).in, same2 = function (e) { const n = size(plainly(e[4])); return !!n && n.in === mark && !differ(plainly(e[4]), amount); }, first = rounds.filter(same2).map(function (e) { return e[0]; }).sort()[0], day = function (d) { return Date.parse(String(d).length === 7 ? d + '-15' : d); };
+  if (first && (!x['Round Date'] || first.slice(0, 7) < String(x['Round Date']).slice(0, 7))) x['Round Date'] = first;
+  const last = rounds.filter(function (e) { return e[4] && (!amount || differ(plainly(e[4]), amount)); }).sort(function (p, q) { return p[0] < q[0] ? 1 : -1; })[0];
+  if (last && (!amount || (x['Round Date'] && day(last[0]) - day(x['Round Date']) > 45 * 864e5))) {
+    const st = last[3].match(STAGE); x['Latest Round'] = last[4]; x['Round Date'] = last[0]; if (st) x.Stage = st[1];
+  }
+}
+
+/** The stage, or a later one when the pages clearly say so: in two lines, or in the line with the last round. */
+function laterStage(x, lines) {
+  const letter = function (v) { const m = String(v || '').match(/series\s*([a-f])/i); return m ? m[1].toUpperCase() : ''; }, now = letter(x.Stage), seen = {};
+  lines.forEach(function (l) {
+    const m = l.match(/\b(?:raised|raises|secured|secures|closed|closes|announced|announces)\b[^.;]{0,60}\bseries\s*([b-f])\b/i);
+    if (!m || !named(l.slice(0, m.index + 1), x['Company Name']) || /pre.?series/i.test(m[0])) return;
+    const k = m[1].toUpperCase(); seen[k] = (seen[k] || 0) + (money(m[0]).some(function (c) { const y = money(x['Latest Round'] || '')[0]; return y && y.text === c.text; }) ? 2 : 1);
+  });
+  const best = Object.keys(seen).filter(function (k) { return seen[k] > 1 && k > now; }).sort().pop();
+  return best ? 'Series ' + best : x.Stage;
+}
+
+/** Founders, only when the line says that this very startup was founded by them. */
+function foundersIn(line, name) {
+  const who = line.match(FOUNDED);
+  if (!who) return '';
+  const before = line.slice(0, who.index), at = before.lastIndexOf(name), mid = at < 0 ? '' : before.slice(at + name.length).replace(/\b(?:in|from|at|of)\s+[A-Z][\w-]+(?:\s+[A-Z][\w-]+)?(?:,\s+[A-Z][\w-]+)?/g, '');
+  if (at < 0 ? line.slice(who.index + who[0].length).replace(/^[\s,]+/, '').indexOf(name) !== 0 : mid.length > 90 || /\b[A-Z][a-z]/.test(mid)) return '';
+  return people(plain(who[1], 120).replace(/[\s,&.]+$/, ''), name);
+}
 
 /** The searches for one filter, from fresh funding news to lists of young startups. */
 function bestAsks(f) {
@@ -2329,32 +2385,42 @@ function savedStartups(book) {
     const g = function (h) { return known(r[H.indexOf(h)]); }, lines = past.of(g('Company Name')), round = lines.filter(function (e) { return e[2] === 'Round'; })[0];
     return { name: g('Company Name'), own: /on your list|from Tracxn/.test(g('Why')), status: g('Status'), about: g('Overview'), sector: g('Sector'), subsector: g('Subsector'), city: g('City'), country: g('Country'), founders: g('Founders'), stage: g('Company Stage'), amount: g('Latest Round Amount'), lead: g('Lead Investor'), investors: g('Investors').split(/,\s*/).filter(Boolean),
       accounts: g('Annual Revenue or Profit'), when: round ? round[0] : '', url: g('Source'), web: lines.filter(function (e) { return e[2] !== 'Your list'; }).slice(0, 8).map(function (e) { return e[0] + ' ' + e[3]; }).join('. ') };
-  }).filter(function (x) { return x.name && !x.own && x.status !== 'Passed'; });
+  }).filter(function (x) { return x.name && !x.own && x.status !== 'Passed' && !INDEX_PAGE.test(x.url); });
 }
 
 /** One search for each startup: founders, revenue, dates, trouble and how many separate sites write about it. */
 function bestResearch(b, filters, book, notes, late) {
   const x = longRows(book).filter(function (y) { return y['Checked On'] === ''; })[0];
-  if (!x) { b.step = 'judge'; b.at = b.turn = 0; return true; }
+  if (!x) {
+    const gone = (b.refill || 0) < 2 ? longRows(book).filter(function (y) { return tooLate(y, filters.filter(function (f) { return f.name === y.Filter; })[0]); }) : [];
+    b.step = gone.length ? 'find' : 'judge'; b.at = b.turn = 0; delete b.resumed;
+    if (gone.length) { // the research showed that they don't fit, so others take their place
+      const tab = book.getSheetByName('Long list');
+      b.refill = (b.refill || 0) + 1; b.out = (b.out || []).concat(gone.map(function (y) { return keyOf(y['Company Name']); }));
+      gone.map(function (y) { return y.row; }).sort(function (p, q) { return q - p; }).forEach(function (n) { tab.deleteRows(n, 1); });
+      note('Best of 20 left out ' + gone.map(function (y) { return y['Company Name']; }).join(', ') + ': too late a stage, too old a round or another country. It looks for others.');
+    }
+    return true;
+  }
   if (searchKeys().length && QUOTA > 0) {
     const d = { name: x['Company Name'], about: x['What It Does'], founders: x.Founders, accounts: x['Revenue Or Profit'], accountsUrl: '', deck: '', country: x.Country, city: x.City, amount: x['Latest Round'], web: '', mine: false }, begun = QUOTA;
     const pages = search('"' + d.name + '" ' + [isPrivate(x) ? (filters.filter(function (f) { return f.name === x.Filter; })[0] || {}).what || '' : d.about.split(' ').slice(0, 6).join(' '), 'startup revenue growth customers funding founders'].join(' '), 0, notes, { full: true, exact: true, many: 8, country: d.country }), sites = {}, lines = [], told = [], lands = {};
     if (QUOTA === begun) { b.nosearch = (b.nosearch || 0) + 1; if (b.nosearch < 4) return false; }
     b.nosearch = 0;
-    let round = null;
+    let rounds = [];
     pages.forEach(function (r) {
       if (GUESSES.test(host(r.url))) return;
       let hit = false;
       sentences(r.title + '. ' + r.text + '\n' + r.body).forEach(function (l) {
         if (l.length > 500 || !named(l, d.name) || lines.indexOf(l) >= 0) return;
         hit = true; lines.push(l);
-        const who = l.match(FOUNDED), fig = earned(l, r.url);
-        if (!d.founders && who) d.founders = people(plain(who[1], 120).replace(/[\s,&.]+$/, ''), d.name);
+        const who = foundersIn(l, d.name), fig = earned(l, r.url);
+        if (!d.founders && who) d.founders = who;
         if (fig && (!d.amount || fig.indexOf(d.amount) < 0)) told.push(fig);
       });
       if (!hit) return;
       sites[host(r.url)] = 1;
-      eventsIn(r, d.name).forEach(function (e) { if (e[2] === 'Round' && (!round || e[0] > round[0])) round = e; });
+      eventsIn(r, d.name).forEach(function (e) { if (e[2] === 'Round') rounds.push(e); });
       const at = locate({ title: r.title, text: sentences(r.text + '\n' + r.body).filter(function (l) { return l.length < 500 && named(l, d.name); }).join(' '), body: '', url: 'https://' + host(r.url).replace(/\.in$/, '.com') }, d.name); // an Indian news site writes about foreign startups too
       if (at.country) { lands[at.country] = (lands[at.country] || 0) + 1; if (at.city) lands[at.country + '|'] = at.city; }
     });
@@ -2363,12 +2429,12 @@ function bestResearch(b, filters, book, notes, late) {
       if (vote[0] && (lands[vote[0]] > 1 ? lands[vote[0]] > (lands[vote[1]] || 0) : vote.length === 1)) { d.country = vote[0]; d.city = lands[vote[0] + '|'] || ''; }
     }
     d.accounts = bestFigure(told, d.accounts);
-    if (round && !x['Latest Round'] && round[4]) x['Latest Round'] = round[4];
-    if (!x.Stage) { const st = (round && round[3].match(STAGE)) || lines.map(function (l) { return /\b(?:raised|closed|secured|led)\b/i.test(l) && l.match(STAGE); }).filter(Boolean)[0]; if (st) x.Stage = st[1]; }
+    lastRound(x, rounds);
+    if (!x.Stage) { const st = lines.map(function (l) { return /\b(?:raised|closed|secured|led)\b/i.test(l) && l.match(STAGE); }).filter(Boolean)[0]; if (st) x.Stage = st[1]; }
+    x.Stage = laterStage(x, lines);
     const useful = lines.map(function (l, i) { return [/\d/.test(l) + /\b(?:revenue|ARR|grew|growth|customers?|users?|profit|loss|valu\w+|founded by|competitors?|lawsuit|layoffs?)\b/i.test(l) * 2, i, l]; }).sort(function (p, q) { return q[0] - p[0] || p[1] - q[1]; });
     let text = ''; useful.forEach(function (u) { if (text.length + u[2].length < 1300) text += (text ? ' ' : '') + u[2]; });
     x.Founders = d.founders; x['Revenue Or Profit'] = d.accounts; x.Country = d.country; x.City = d.city;
-    if (round && !(x['Round Date'] > round[0])) x['Round Date'] = round[0];
     if (text) x['What The Pages Say'] = plain(isPrivate(x) || !x['What The Pages Say'] ? text : text.length > 500 ? text : x['What The Pages Say'] + ' ' + text, 1300);
     x['Sites Naming It'] = Object.keys(sites).length;
   }
@@ -2865,7 +2931,7 @@ function search(query, days, notes, more) {
         continue;
       }
       if (QUOTA !== null) QUOTA--;
-      return ask.rows(JSON.parse(r.getContentText())).filter(function (x) { return /^https?:\/\//.test(x.url || '') && !/\/(?:page\/\d+|tag|category|author)(?:\/|$)/.test(x.url); }) // an index of many stories mixes them up
+      return ask.rows(JSON.parse(r.getContentText())).filter(function (x) { return /^https?:\/\//.test(x.url || '') && !INDEX_PAGE.test(x.url); }) // an index of many stories mixes them up
         .filter(function (x) { return QUOTA === null || !SOCIAL.test(host(x.url)) || (more && more.jobs && /linkedin/.test(host(x.url))); })
         .map(function (x) { return { title: plain(clean(x.title), 300), url: x.url, text: plain(clean(x.text), 1500), when: String(x.when || ''), body: String(x.body || '').slice(0, 20000).split(/\n+/).map(function (l) { return plain(clean(l), 3000); }).filter(function (l) { return l.length > 25; }).join('\n') }; });
     } catch (e) { notes.push(KEYS[name] + ' didn\'t answer'); }
