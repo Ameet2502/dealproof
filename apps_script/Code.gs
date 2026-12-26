@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.5.2'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.5.3'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -532,7 +532,7 @@ const NOT_A_FIRM = /^(?:CEO|CTO|COO|CFO|Co-?[Ff]ounders?|Founders?|Chief|Preside
 const NOT_A_ROUND = /\b(?:IPO|DRHP|buyback|dividend|penalty|fine|notice|nod|approval|order|contract|tax|higher|lower|share sale|block deal|revenue|profit|loss)\b|\b(?:new|maiden|debut|first|second|third|fourth|fifth|india|vc|venture|growth|seed|opportunity|early.stage)\s+(?:\w+\s+)?fund\b|\bfund\s+(?:close|size|[IVX]+\b)/i;
 const NOT_A_NAME = /\b(?:startups|fund|ventures|capital|week|partners|here['’]?s|how|why|what|when|policy|govt|government)\b/i;
 const FIGURE = /\b(revenue|turnover|net loss|loss|net profit|profit)\b/i;
-const PLANNED = /\b(?:target|aims?|expects?|project(?:ed|s)?|plans?|run.rate|hopes?|market)\b/i;
+const PLANNED = /\b(?:target(?:s|ed|ing)?|aims?|aiming|goal|projecting|expects?|project(?:ed|s)?|plans?|run.rate|hopes?|market)\b/i;
 const NEWS = [
   ['Funds', /\b(?:fund (?:close|size)|(?:first|final) close|launch\w* .{0,40}\bfund\b|new (?:\w+ )?fund|fund of funds|limited partners?|AIF|debut fund)\b/i],
   ['Rules', /\b(?:SEBI|RBI|DPIIT|FDI|GST|MCA|CCI|[Aa]ngel [Tt]ax|Startup India|Budget|[Dd]ata [Pp]rotection)\b/],
@@ -2487,13 +2487,14 @@ function between(v, points) {
 const GUESSES = /latka|growjo|zoominfo|rocketreach|owler|craft\.co$|leadiq|incfact|datanyze|signalhire|pitchbook|crunchbase|konaequity|prospeo|tracxn/i; // sites that estimate a company's revenue
 function earned(line, url) {
   if (GUESSES.test(host(url || '')) || PLANNED.test(line.replace(/run.rate/gi, '')) || /\b(?:estimated?|estimates|multiple|pre-?revenue|no revenue|hopes?|market size)\b/i.test(line)) return '';
-  const word = '(revenues?|turnover|ARR|annual recurring revenue|sales|net loss|loss|net profit|profit)', link = '(?:\\s*\\([^)]{0,30}\\))?(?:[\\s:,]+(?:of|was|were|is|at|hit|reached|crossed|touched|rose|grew|jumped|climbed|increased|surged|stood|narrowed|widened|fell|up|down|to|by|from|over|above|nearly|about|around|roughly|more|than|exceed(?:ed|s|ing)?|surpass(?:ed|es|ing)?|a|an|record|operating|annual|its|run[- ]rate|\\d+(?:\\.\\d+)?%|\\d+(?:\\.\\d+)?x|in|for|year-on-year|YoY|FY\\s?\\d{2,4}(?:-\\d{2})?|last|year|this)){0,12}[\\s:,]*$';
-  let best = '';
+  const word = '(revenues?|turnover|ARR|annual recurring revenue|sales|net loss|loss|net profit|profit)', link = '(?:\\s*\\([^)]{0,30}\\))?(?:[\\s:,]+(?:of|was|were|is|at|hit|reached|crossed|touched|rose|rising|grew|growing|jumped|jumping|climbed|climbing|more than doubled|doubled|tripled|increased|surged|stood|narrowed|widened|fell|up|down|to|by|from|over|above|nearly|about|around|roughly|more|than|exceed(?:ed|s|ing)?|surpass(?:ed|es|ing)?|a|an|record|operating|annual|its|run[- ]rate|\\d+(?:\\.\\d+)?%|\\d+(?:\\.\\d+)?x|in|for|year-on-year|YoY|FY\\s?\\d{2,4}(?:-\\d{2})?|last|year|this)){0,12}[\\s:,]*$';
+  let best = '', carry = null;
   money(line).some(function (m) {
     const n = size(m.text), before = line.slice(0, m.at), rest = line.slice(m.at), figure = (rest.match(/^[^\d]{0,6}[\d.,]*\d\s*(?:crores?|cr|lakhs?|million|mn|billion|bn|[mb])?(?![a-z])\+?/i) || [''])[0], after = rest.slice(figure.length);
     if (!n || (!/ /.test(m.text) && !/[MB]$/.test(m.text) && n.n < 10000)) return false; // "₹11.2" lost its unit
+    if (/\bfrom\s*$/i.test(before) && /^\s*(?:in\s+FY\s?\d+\s*)?to\s/i.test(after)) { carry = before.match(new RegExp('\\b' + word + link, 'i')); return false; } // "from X to Y": Y is the new figure
     if (/valu\w*|round|rais\w+|fund\w*|seed|series/i.test(after.slice(0, 18)) || /valu\w*[^.]{0,20}$/i.test(before) || /\bup to\s*$/i.test(before) || /\b(?:clients?|customers?|merchants?|businesses|companies|brands|SMEs?|SMBs?|firms|sellers|startups)\b[^.,;]{0,50}\b(?:generat\w+|with|earn\w*|making|make|achiev\w+|unlock\w*|process\w*)\b[^.,;]{0,25}$/i.test(before)) return false; // the size of its customers isn't its own revenue
-    const a = before.match(new RegExp('\\b' + word + link, 'i')), b = after.match(new RegExp('^\\s*(?:in|of|as)?\\s*(?:(?:its|annual|annuali[sz]ed|recurring|net|operating|gross|run-rate|total|yearly)\\s+){0,3}' + word + '\\b', 'i')), hit = a || b;
+    const a = before.match(new RegExp('\\b' + word + link, 'i')), b = after.match(new RegExp('^\\s*(?:in|of|as)?\\s*(?:(?:its|annual|annuali[sz]ed|recurring|net|operating|gross|run-rate|total|yearly)\\s+){0,3}' + word + '\\b', 'i')), hit = a || b || (/\bto\s*$/i.test(before) && carry);
     if (!hit) return false;
     const w = hit[1].toLowerCase(), kind = /loss/.test(w) ? 'Loss' : /profit/.test(w) ? 'Profit' : 'Revenue', fy = line.match(/\bFY\s*'?(?:20)?(\d\d)(?:\s*[-\/\u2013]\s*(?:20)?(\d\d))?\b/i);
     best = kind + ' ' + m.text + (fy ? ' in FY20' + (fy[2] || fy[1]) : ', year not stated');
