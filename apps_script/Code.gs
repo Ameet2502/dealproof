@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.4.2'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.4.3'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -137,6 +137,7 @@ function onOpen() {
     .addItem('Connect Tracxn', 'connectTracxn')
     .addSeparator()
     .addItem('Find the best startups, 20 for each filter', 'bestNow')
+    .addItem('Choose the best again, without new searches', 'bestAgainNow')
     .addItem('Stop that run', 'bestStop')
     .addSeparator()
     .addItem('Send today\'s email now', 'sendNow')
@@ -1292,7 +1293,7 @@ function figures(line) {
   const word = line.match(FIGURE);
   if (!word || PLANNED.test(line)) return '';
   const cash = money(line).filter(function (m) { return m.at > word.index; });
-  if (!cash.length || cash[0].at - word.index > 90 || /\b(?:rais\w+|fund\w*|round|seed|series|valu\w+|invest\w*|secur\w+|bagg?\w*)\b/i.test(line.slice(word.index, cash[0].at)) || /^\S+(?:\s+\S+)?\s+(?:\S+\s+)?(?:pre-?)?(?:seed|series|round|raise|funding|investment)\b/i.test(line.slice(cash[0].at).trim())) return ''; // money raised is not revenue
+  if (!cash.length || (!/ /.test(cash[0].text) && size(cash[0].text) && size(cash[0].text).n < 10000) || cash[0].at - word.index > 90 || /\b(?:rais\w+|fund\w*|round|seed|series|valu\w+|invest\w*|secur\w+|bagg?\w*)\b/i.test(line.slice(word.index, cash[0].at)) || /^\S+(?:\s+\S+)?\s+(?:\S+\s+)?(?:pre-?)?(?:seed|series|round|raise|funding|investment)\b/i.test(line.slice(cash[0].at).trim())) return ''; // money raised is not revenue
   const years = line.match(/\bFY\s*'?(?:20)?\d\d\b/gi) || [];
   if (years.map(function (y) { return y.slice(-2); }).filter(function (y, i, l) { return l.indexOf(y) === i; }).length > 1) return newest(line, word, cash);
   const fy = line.match(/\bFY\s*'?(?:20)?(\d\d)(?:\s*[-\/–]\s*(?:20)?(\d\d))?\b/i);
@@ -2124,6 +2125,24 @@ function bestStart() {
   return 'Started for ' + lines.map(function (f) { return f.name + ' (' + f.many + ')'; }).join(', ') + '. It takes about 30 to 60 minutes and needs nothing from you: you can close this Sheet. The result comes by email as an Excel file, and it is in the Best picks and Long list tabs.';
 }
 
+/** Scores and chooses again from the Long list as it is now, without any web search. Useful after you corrected or deleted rows. */
+function bestAgain() {
+  const store = PropertiesService.getScriptProperties(), book = SpreadsheetApp.getActive(), old = bestState();
+  if (old && Date.now() - old.seen < 45 * 60000) return 'It is already running: ' + bestWhere(old) + '.';
+  const rows = book.getSheetByName('Long list') ? longRows(book) : [];
+  if (!rows.length) return 'The Long list tab is empty. Start a full run first.';
+  if (!hasAi()) return 'Add a free Groq or Gemini key first: VC Daily menu, Add or change a key.';
+  rows.forEach(function (x) { // reads the figures again from the lines that were kept
+    const now = bestFigure(sentences(x['What The Pages Say']).map(function (l) { return earned(l, ''); }).filter(Boolean), x['Revenue Or Profit']);
+    if (now !== x['Revenue Or Profit']) { x['Revenue Or Profit'] = now; longSave(book, x); }
+  });
+  store.deleteProperty('BEST_DRAFT');
+  store.setProperty('BEST', JSON.stringify({ run: iso(Date.now()), step: 'judge', at: 0, turn: 0, waits: 0, fails: 0, seen: Date.now() }));
+  bestSoon(1000); note('Best of 20 is choosing again from ' + rows.length + ' startups, without new searches.');
+  return 'Started. The ' + rows.length + ' startups in the Long list are scored and compared again, without new web searches. You get the result by email in about 10 minutes.';
+}
+function bestAgainNow() { const ui = SpreadsheetApp.getUi(); ui.alert('Best of 20', bestAgain(), ui.ButtonSet.OK); }
+
 function bestState() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('BEST') || 'null'); } catch (e) { return null; } }
 function bestWhere(b) { return { find: 'finding startups', research: 'researching them', judge: 'scoring them', final: 'choosing the best' }[b.step] || b.step; }
 function bestClear() { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'bestNext') ScriptApp.deleteTrigger(t); }); }
@@ -2229,6 +2248,8 @@ function bestFind(b, f, book, s, notes, late) {
     return rows.length;
   };
   const suits = function (x) { return same(x.sector, f.sector) || same(x.subsector, f.sector); };
+  const core = squash(f.what).split(' ').filter(function (w) { return w.length > 4 && !/^(?:software|startups?|company|companies|brands?|tools?|platforms?|agents?|global|online)$/.test(w); }).map(function (w) { return w.replace(/s$/, ''); });
+  const asked = function (x) { const t = ' ' + squash(x.about); return core.some(function (w) { return t.indexOf(' ' + w) >= 0; }); }; // "AI legal research" is legal tech, whatever else it is
   if (left <= 0) return next();
   if (b.turn === 0) {
     if (key('TRACXN_TOKEN')) { const got = tracxnApi(f, left, notes); put(got.rows, 'Tracxn'); if (got.said) note('Tracxn, ' + f.name + ': ' + got.said); }
@@ -2244,7 +2265,7 @@ function bestFind(b, f, book, s, notes, late) {
   if (pages.length) {
     const found = hunt(pages.slice(0, 13), { focus: f.what, sectors: [f.sector], places: f.places, stages: f.early ? ['Pre-seed', 'Seed', 'Series A', 'Series B'] : f.stages }, s, notes);
     if (!found.length && !b.rules && notes.slice(said).some(function (n) { return /^No AI answered/.test(n); })) return false;
-    put(found.filter(function (x) { return suits(x) || !x.sector; }), 'Web');
+    put(found.filter(function (x) { return suits(x) || !x.sector || asked(x); }), 'Web');
   }
   b.turn++;
   return true;
@@ -2322,6 +2343,7 @@ function bestResearch(b, filters, book, notes, late) {
     b.nosearch = 0;
     let round = null;
     pages.forEach(function (r) {
+      if (GUESSES.test(host(r.url))) return;
       let hit = false;
       sentences(r.title + '. ' + r.text + '\n' + r.body).forEach(function (l) {
         if (l.length > 500 || !named(l, d.name) || lines.indexOf(l) >= 0) return;
@@ -2340,8 +2362,7 @@ function bestResearch(b, filters, book, notes, late) {
       const vote = Object.keys(lands).filter(function (c) { return !/\|$/.test(c); }).sort(function (p, q) { return lands[q] - lands[p]; });
       if (vote[0] && (lands[vote[0]] > 1 ? lands[vote[0]] > (lands[vote[1]] || 0) : vote.length === 1)) { d.country = vote[0]; d.city = lands[vote[0] + '|'] || ''; }
     }
-    const dated = told.filter(function (y) { return /FY20\d\d$/.test(y); }).sort(function (p, q) { return p.slice(-4) < q.slice(-4) ? 1 : -1; });
-    if (told.length && (!d.accounts || (dated.length && !/FY20\d\d$/.test(d.accounts)))) d.accounts = dated[0] || told.filter(function (y) { return /^Rev/.test(y); })[0] || told[0]; // a figure with its year beats one without
+    d.accounts = bestFigure(told, d.accounts);
     if (round && !x['Latest Round'] && round[4]) x['Latest Round'] = round[4];
     if (!x.Stage) { const st = (round && round[3].match(STAGE)) || lines.map(function (l) { return /\b(?:raised|closed|secured|led)\b/i.test(l) && l.match(STAGE); }).filter(Boolean)[0]; if (st) x.Stage = st[1]; }
     const useful = lines.map(function (l, i) { return [/\d/.test(l) + /\b(?:revenue|ARR|grew|growth|customers?|users?|profit|loss|valu\w+|founded by|competitors?|lawsuit|layoffs?)\b/i.test(l) * 2, i, l]; }).sort(function (p, q) { return q[0] - p[0] || p[1] - q[1]; });
@@ -2365,14 +2386,15 @@ function between(v, points) {
 }
 
 /** Revenue, profit or loss that a line really states, such as "revenue rose to $4 million in FY26" or "$25M in ARR". Valuations, targets, estimates and amounts without a unit don't count. */
+const GUESSES = /latka|growjo|zoominfo|rocketreach|owler|craft\.co$|leadiq|incfact|datanyze|signalhire|pitchbook|crunchbase|konaequity|prospeo|tracxn/i; // sites that estimate a company's revenue
 function earned(line, url) {
-  if (/latka|growjo|zoominfo|rocketreach|owler|craft\.co|leadiq|incfact|datanyze|signalhire|pitchbook|crunchbase|kona|prospeo|tracxn/i.test(host(url || '')) || PLANNED.test(line.replace(/run.rate/gi, '')) || /\b(?:estimated?|estimates|multiple|pre-?revenue|no revenue|hopes?|market size)\b/i.test(line)) return '';
+  if (GUESSES.test(host(url || '')) || PLANNED.test(line.replace(/run.rate/gi, '')) || /\b(?:estimated?|estimates|multiple|pre-?revenue|no revenue|hopes?|market size)\b/i.test(line)) return '';
   const word = '(revenues?|turnover|ARR|annual recurring revenue|sales|net loss|loss|net profit|profit)', link = '(?:\\s*\\([^)]{0,30}\\))?(?:[\\s:,]+(?:of|was|were|is|at|hit|reached|crossed|touched|rose|grew|jumped|climbed|increased|surged|stood|narrowed|widened|fell|up|down|to|by|from|over|above|nearly|about|around|roughly|more|than|exceed(?:ed|s|ing)?|surpass(?:ed|es|ing)?|a|an|record|operating|annual|its|run[- ]rate|\\d+(?:\\.\\d+)?%|\\d+(?:\\.\\d+)?x|in|for|year-on-year|YoY|FY\\s?\\d{2,4}(?:-\\d{2})?|last|year|this)){0,12}[\\s:,]*$';
   let best = '';
   money(line).some(function (m) {
     const n = size(m.text), before = line.slice(0, m.at), rest = line.slice(m.at), figure = (rest.match(/^[^\d]{0,6}[\d.,]*\d\s*(?:crores?|cr|lakhs?|million|mn|billion|bn|[mb])?(?![a-z])\+?/i) || [''])[0], after = rest.slice(figure.length);
     if (!n || (!/ /.test(m.text) && !/[MB]$/.test(m.text) && n.n < 10000)) return false; // "₹11.2" lost its unit
-    if (/valu\w*|round|rais\w+|fund\w*|seed|series/i.test(after.slice(0, 18)) || /valu\w*[^.]{0,20}$/i.test(before)) return false;
+    if (/valu\w*|round|rais\w+|fund\w*|seed|series/i.test(after.slice(0, 18)) || /valu\w*[^.]{0,20}$/i.test(before) || /\bup to\s*$/i.test(before) || /\b(?:clients?|customers?|merchants?|businesses|companies|brands|SMEs?|SMBs?|firms|sellers|startups)\b[^.,;]{0,50}\b(?:generat\w+|with|earn\w*|making|make|achiev\w+|unlock\w*|process\w*)\b[^.,;]{0,25}$/i.test(before)) return false; // the size of its customers isn't its own revenue
     const a = before.match(new RegExp('\\b' + word + link, 'i')), b = after.match(new RegExp('^\\s*(?:in|of|as)?\\s*(?:(?:its|annual|annuali[sz]ed|recurring|net|operating|gross|run-rate|total|yearly)\\s+){0,3}' + word + '\\b', 'i')), hit = a || b;
     if (!hit) return false;
     const w = hit[1].toLowerCase(), kind = /loss/.test(w) ? 'Loss' : /profit/.test(w) ? 'Profit' : 'Revenue', fy = line.match(/\bFY\s*'?(?:20)?(\d\d)(?:\s*[-\/\u2013]\s*(?:20)?(\d\d))?\b/i);
@@ -2380,6 +2402,12 @@ function earned(line, url) {
     return true;
   });
   return best;
+}
+
+/** The most useful of the figures found: the newest year, and revenue before profit or loss. An old figure without a year isn't kept. */
+function bestFigure(told, old) {
+  const year = function (y) { return Number((y.match(/FY(20\d\d)$/) || [])[1] || 0); }, all = told.concat(year(String(old || '')) ? [old] : []);
+  return all.sort(function (p, q) { return year(q) - year(p) || /^Rev/.test(q) - /^Rev/.test(p); })[0] || '';
 }
 
 /** Growth in percent, read only from a sentence about revenue: "revenue grew 3x", "ARR up 140%". */
