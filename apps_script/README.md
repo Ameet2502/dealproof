@@ -17,6 +17,10 @@ Change your sectors in the **Settings** tab. Mark startups Shortlisted or Passed
 
 **Focus:** write your own words in the **Focus** setting, such as *AI agents for fintech*. Each morning the agent also hunts the web for early Indian startups that fit, even if no round was announced. It keeps only names that are printed on the pages it read.
 
+**Best of 20:** choose **VC Daily**, then **Find the best startups, 20 for each filter**, or tell the chat to start it. It also runs by itself on the weekday in **Best of 20 runs on**. For each line of the **Filters** tab (sector, place, stage, what to look for) it takes up to 20 startups: from Tracxn when a Tracxn API token is saved, from My list, from the Sheet, and from the web. It researches each one, scores all of them on seven parameters, and leaves a parameter blank when nothing is known. The best of every filter then meet: the AI ranks them, and a second pass attacks that ranking and corrects it. You get the result by email as an Excel file, and in the **Best picks** and **Long list** tabs. It takes 30 to 60 minutes in the background and about 110 web searches. The AI sees only the names of Tracxn companies, unless you set **AI may read Tracxn details** to YES.
+
+**Tracxn API:** if your plan has API access, copy the access token from Tracxn (Data Solutions, API and Developer Tools) and paste it under **Add or change a key**. In the Filters tab, **Tracxn Feed** must be the feed's exact name in Tracxn.
+
 **Search budget:** Tavily's free plan gives 1,000 credits a month and one search costs one credit. **Web searches per month** in the Settings tab (900) is spread over the days left, so it never runs out early, and the rest is for the chat.
 
 To have the agent look into companies you choose, put their names in the **My list** tab, or paste an export from a database whose licence lets you use it this way. Any column order works. It researches a few each morning on the public web. What you paste stays in your Sheet: the AI and the search services get only the company name.

@@ -39,7 +39,7 @@ function world(opts = {}) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
     ScriptApp: { getScriptId: () => 'SCRIPT', newStateToken: () => { const t = { withMethod: () => t, withTimeout: () => t, createToken: () => 'STATE' }; return t; }, newTrigger: f => { const t = new Proxy({}, { get: (_, k) => k === 'create' ? () => triggers.push(f) : () => t }); return t; }, getOAuthToken: () => 'google', getProjectTriggers: () => triggers.map(f => ({ getHandlerFunction: () => f })), deleteTrigger: t => triggers.splice(triggers.indexOf(t.getHandlerFunction()), 1) },
     Session: { getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-    Utilities: { base64DecodeWebSafe: t => Buffer.from(t, 'base64url'), sleepless: 1, newBlob: (data, type, name) => ({ data, type, name, getDataAsString: () => String(data) }), zip: (parts, name) => ({ parts, name }), Charset: { UTF_8: 'utf8' }, computeHmacSha256Signature: (t, k) => [...require('crypto').createHmac('sha256', k).update(t).digest()], unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
+    Utilities: { base64DecodeWebSafe: t => Buffer.from(t, 'base64url'), sleepless: 1, newBlob: (data, type, name) => ({ data, type, name, getDataAsString: () => String(data) }), zip: (parts, name) => ({ parts, name, setContentType(t) { this.type = t; return this; } }), Charset: { UTF_8: 'utf8' }, computeHmacSha256Signature: (t, k) => [...require('crypto').createHmac('sha256', k).update(t).digest()], unzip: b => b.parts, parseCsv: t => t.split(/\r?\n/).filter(Boolean).map(l => l.split(',')), sleep: n => { for (const k of Object.keys(props)) if (k.startsWith('REST_')) props[k] = '0'; slept.push(n); }, DigestAlgorithm: { SHA_256: 'sha256' }, getUuid: () => require('crypto').randomUUID(), computeDigest: (a, t) => [...require('crypto').createHash(a).update(t).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') + '=', formatDate: (d, z, f) => { if (f === 'u') return opts.weekday || '3'; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: f.includes('MMM') ? 'short' : '2-digit', day: f.includes('dd') ? '2-digit' : 'numeric' }).formatToParts(d).map(x => [x.type, x.value])); return f === 'yyyy-MM-dd' ? `${p.year}-${p.month}-${p.day}` : `${p.day} ${p.month}`; } },
     MailApp: { sendEmail: m => { if (opts.mailDown) throw new Error('mail down'); mail.push(m); } },
     UrlFetchApp: { fetch: (u, o) => { asked.push(u); return opts.web(u, o || {}, res); } },
   };
@@ -87,7 +87,7 @@ const tests = {
   'set up is repeatable and makes one daily trigger'() {
     const w = world({ web });
     w.box.setup(); w.box.setup();
-    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'Timeline', 'Reports', 'News', 'Openings', 'VCs', 'Funds', 'Deals', 'Competitors', 'My list', 'Log']);
+    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'Timeline', 'Reports', 'News', 'Openings', 'VCs', 'Funds', 'Deals', 'Competitors', 'My list', 'Filters', 'Best picks', 'Long list', 'Log']);
     assert.deepEqual([...w.triggers].sort(), ['chatCell', 'daily']);
     assert.equal(w.tabs.Settings.rows.filter(r => r[0] === 'Sectors').length, 1);
   },
@@ -297,7 +297,7 @@ const tests = {
       if (u.includes('tavily')) {
         const p = JSON.parse(o.payload), R = (title, url, content, published_date) => ({ title, url, content, published_date });
         if (p.topic === 'news') return res(200, { results: [R('Kello has raised $3.71 million in seed', 'https://www.instagram.com/p/x', 'India AI', ''), R('Kello has raised $3.71 million in seed', 'https://blog.example/k', 'India AI', ''), R('Pandemo raises Rs.250-Cr in Series A', 'https://news.example/p', 'Pandemo makes cookware in India.', ''), R('Agentdemo raises Rs.150-Cr in ...', 'https://news.example/a', 'Agentdemo offers AI agents for NBFC loan collection in India.', 'Wed, ' + new Date(Date.now() - 864e5).toUTCString().slice(5)), R('Pastdemo raises $5 million', 'https://news.example/o', 'Indian lending startup', '2026-01-05')] });
-        if (/^AI agents for/.test(p.query)) return res(200, { results: [R('10 fintech startups in India', 'https://list.example/1', 'Voicedemo builds voice AI agents for loan collection in Bengaluru, India. It was started by Tara Bose. Big Bank uses it. Foreigndemo is in Texas.')] });
+        if (/^(?:AI agents for|AI apps for|AI tools for|new consumer brands)/.test(p.query)) return res(200, { results: [R('10 fintech startups in India', 'https://list.example/1', 'Voicedemo builds voice AI agents for loan collection in Bengaluru, India. It was started by Tara Bose. Big Bank uses it. Foreigndemo is in Texas.')] });
         return res(200, { results: [] });
       }
       if (!u.includes('groq')) return res(500, {});
@@ -452,7 +452,7 @@ const tests = {
     const w = world({ web, keys: { GROQ_API_KEY: 'secret-groq', LAST_BACKUP: '0' } }); w.box.setup(); w.box.savePasscode('correct horse battery'); w.tabs.Settings.rows.find(r => r[0] === 'Send to')[1] = 'team@example.com';
     w.tabs.Startups.rows.push(['2026-12-23', 'Quote "Demo", Ltd', '=HYPERLINK("x")', 'Fintech']); w.box.daily();
     const b = w.mail.find(m => /backup/.test(m.subject)); assert.equal(b.to, 'me@example.com', 'never to Send to'); const all = b.attachments[0].parts, csv = all.find(f => f.name === 'Startups.csv').data;
-    assert(csv.includes('"Quote ""Demo"", Ltd"') && csv.includes('"\'=HYPERLINK(""x"")"'), csv.slice(-300)); assert.equal(all.length, 13); assert(!/secret-groq|correct horse/.test(JSON.stringify(b)));
+    assert(csv.includes('"Quote ""Demo"", Ltd"') && csv.includes('"\'=HYPERLINK(""x"")"'), csv.slice(-300)); assert.equal(all.length, 16); assert(!/secret-groq|correct horse/.test(JSON.stringify(b)));
     const n = w.mail.length; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'not again the same day'); assert(w.mail.length > n);
     w.props.LAST_BACKUP = '0'; w.tabs.Settings.rows.find(r => r[0] === 'Weekly backup email')[1] = 'NO'; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'off means off');
   },
@@ -620,7 +620,84 @@ const tests = {
     assert.deepEqual([...col('VCs', 1)].sort(), ['FJ Labs', 'Hanademo Partners', 'Mudemo Partners', 'My Own Demo VC', 'Next Demo Capital'], 'your own line stays');
     const before = JSON.stringify([col('Deals', 2), col('VCs', 1)]); b.setup(); assert.equal(JSON.stringify([col('Deals', 2), col('VCs', 1)]), before, 'a second run changes nothing');
   },
+  'best of 20: finds, researches, scores, reasons and emails an Excel file'() {
+    const m = bestWorld(); m.w.box.setup();
+    assert.equal(m.w.tabs.Filters.rows.length, 5); assert.deepEqual(m.w.tabs.Filters.rows.slice(1).map(r => r[5]), [20, 20, 20, 20]);
+    m.w.tabs.Filters.rows.splice(3, 2); // two filters are enough here
+    const said = m.w.box.bestStart(); assert.match(said, /^Started for AI \(20\), Fintech \(20\)/); assert.match(m.w.box.bestStart(), /already running/);
+    const steps = m.go(); assert(steps > 1 && steps < 40, 'steps ' + steps); assert(!m.w.props.BEST && !m.w.triggers.includes('bestNext'), 'nothing is left running');
+    const H = m.w.tabs['Long list'].rows[0], L = m.w.tabs['Long list'].rows.slice(1).map(r => Object.fromEntries(H.map((h, i) => [h, r[i]])));
+    assert.equal(L.filter(x => x.Filter === 'AI').length, 20); assert.equal(L.filter(x => x.Filter === 'Fintech').length, 20); assert.equal(new Set(L.map(x => x['Company Name'])).size, 40, 'nobody twice');
+    const a = L.find(x => x['Company Name'] === 'Aidemo1'); assert.equal(a.Fundamentals, 90, JSON.stringify(a)); assert.equal(a.Market, 80); assert.equal(a.Founders, 'Asha Rao'); assert(a['Known %'] >= 60 && a.Score > 60);
+    const thin = L.find(x => x['Company Name'] === 'Aidemo8'); assert.equal(thin.Fundamentals, '', 'unknown stays blank'); assert(thin.Score < a.Score); assert(!L.some(x => /999/.test(JSON.stringify(x))), 'an invented number is dropped');
+    for (const f of ['AI', 'Fintech']) assert.deepEqual(L.filter(x => x.Filter === f).map(x => x.Rank).sort((p, q) => p - q), Array.from({ length: 20 }, (_, i) => i + 1));
+    const P = m.w.tabs['Best picks'].rows; assert.equal(P.length, 11); assert.equal(P[1][2], m.second, 'the second pass decides'); assert.equal(P[1][4], 'Meet'); assert(!/999/.test(JSON.stringify(P)));
+    assert.equal(m.w.mail.length, 1); const e = m.w.mail[0]; assert.equal(e.to, 'me@example.com'); assert.match(e.body, /The best of 40 startups/); assert.match(e.body, /second pass attacked/); assert(!/[\u2014\u2015]/.test(e.body));
+    const file = e.attachments[0]; assert.match(file.name, /^best-startups-.*\.xlsx$/); assert.equal(file.parts.filter(p => /sheet\d/.test(p.name)).length, 3); if (process.env.XLSX_OUT) fs.writeFileSync(process.env.XLSX_OUT, JSON.stringify(file.parts.map(p => [p.name, p.data])));
+    assert(m.w.asked.filter(u => u.includes('tavily')).length <= 65, 'searches ' + m.w.asked.filter(u => u.includes('tavily')).length); assert.equal(JSON.parse(m.w.props.SEARCHES).used, m.w.asked.filter(u => u.includes('tavily')).length, 'every search is counted');
+    m.w.box.bestStart(); m.go(); assert.equal(m.w.tabs['Long list'].rows.length, 41, 'a new run replaces the long list'); assert.equal(m.w.tabs['Best picks'].rows.length, 21, 'and keeps the old picks');
+  },
+  'best of 20: a busy AI is waited for, then the rules finish'() {
+    const m = bestWorld({ aiDown: true }); m.w.box.setup(); m.w.tabs.Filters.rows.splice(2, 3); m.w.tabs.Filters.rows[1][5] = 5;
+    ['Aidemo1', 'Aidemo2', 'Aidemo3'].forEach((n, i) => { const H = m.w.tabs.Startups.rows[0], o = { Date: '2026-12-20', 'Company Name': n, Overview: 'AI agent ' + i, Sector: 'AI', 'Company Stage': 'Seed', 'Latest Round Amount': '$' + (i + 2) + ' million', Source: 'https://n.example/' + i, Status: 'New' }; m.w.tabs.Startups.rows.push(H.map(h => o[h] || '')); });
+    m.w.box.bestStart(); const steps = m.go(200); assert(steps > 14 && steps < 120, 'steps ' + steps);
+    assert.match(m.w.mail[0].body, /built-in rules made this order/); assert.equal(m.w.tabs['Best picks'].rows.length, 4); assert(m.w.tabs['Best picks'].rows.slice(1).every(r => r[4] === 'Watch'), 'rules never say Meet');
+  },
+  'best of 20: Tracxn API key, private by default'() {
+    const run = share => { const m = bestWorld({ tracxn: true }); m.w.box.setup(); m.w.tabs.Filters.rows.splice(2, 3); m.w.tabs.Filters.rows[1][2] = 'India'; if (share) m.w.tabs.Settings.rows.find(r => r[0] === 'AI may read Tracxn details')[1] = 'YES'; m.w.box.bestStart(); m.go(); return m; };
+    const m = run(false), H = m.w.tabs['Long list'].rows[0], at = h => H.indexOf(h), L = m.w.tabs['Long list'].rows.slice(1);
+    assert.equal(m.call.body.size, 20); assert.deepEqual(m.call.body.filter, { feedName: ['Artificial Intelligence'], country: ['India'] }); assert.equal(m.call.token, 'secret-tracxn');
+    assert.equal(L.filter(r => r[at('Found Through')] === 'Tracxn').length, 20); const one = L.find(r => r[at('Company Name')] === 'Txdemo1'); assert.equal(one[at('Latest Round')], '$3 million'); assert.equal(one[at('City')], 'Pune'); assert.equal(one[at('Country')], 'India');
+    assert(!m.heard.some(t => /Private words/.test(t)), 'the AI never reads what Tracxn wrote'); assert(m.heard.some(t => /Txdemo1/.test(t)));
+    assert(run(true).heard.some(t => /Private words/.test(t)), 'unless the owner says YES');
+    assert(!JSON.stringify([m.w.mail, m.w.tabs]).includes('secret-tracxn')); assert(!m.w.box.searchKeys().includes('TRACXN_TOKEN'));
+    const page = JSON.stringify(m.w.box.board(false)); assert(!/Txdemo|Long list|Best picks/.test(page), 'nothing of it is on the public page');
+    const no = bestWorld({ tracxn: 403 }); no.w.box.setup(); no.w.tabs.Filters.rows.splice(2, 3); no.w.box.bestStart(); no.go(); assert(no.w.tabs.Log.rows.some(r => /plan or credits don't allow/.test(r[1]))); assert.equal(no.w.tabs['Long list'].rows.length, 21, 'the web fills the list');
+  },
+  'best of 20: a wrong filter is explained, a crash is tried again, Sunday starts it'() {
+    const m = bestWorld(); m.w.box.setup(); m.w.tabs.Filters.rows[1][1] = 'Spaceships'; m.w.tabs.Filters.rows[2][2] = 'Atlantis';
+    const said = m.w.box.bestStart(); assert.match(said, /Spaceships/); assert.match(said, /Atlantis/); assert(!m.w.props.BEST);
+    const c = bestWorld(); c.w.box.setup(); const real = c.w.box.bestStep; let n = 0; c.w.box.bestStep = (...a) => { if (n++ < 2) throw new Error('Sheet is slow'); return real(...a); }; c.w.box.bestStart(); c.go(); assert.equal(c.w.mail.length, 1);
+    const d = bestWorld(); d.w.box.setup(); d.w.box.bestStep = () => { throw new Error('broken'); }; d.w.box.bestStart(); assert(d.go() <= 4); assert(!d.w.props.BEST); assert.match(d.w.tabs.Log.rows.at(-1)[1], /broken|4 failed/);
+    const s = bestWorld(); s.w.box.setup(); s.w.tabs.Settings.rows.find(r => r[0] === 'Best of 20 runs on')[1] = ''; s.w.box.bestDay(); assert(!s.w.props.BEST);
+    s.w.tabs.Settings.rows.find(r => r[0] === 'Best of 20 runs on')[1] = 'Wednesday'; s.w.box.bestDay(); assert(s.w.props.BEST, JSON.stringify(s.w.tabs.Log.rows)); delete s.w.props.BEST; s.w.box.bestDay(); assert(!s.w.props.BEST, 'once a day');
+  },
+  'best of 20: growth and scores are read carefully'() {
+    const b = world({}).box; assert.equal(b.growthIn('Its revenue grew 3x last year.'), 200); assert.equal(b.growthIn('ARR rose by 140% in FY26.'), 140); assert.equal(b.growthIn('Users grew 5x.'), null); assert.equal(b.growthIn('It aims to grow revenue 10x.'), null); assert.equal(b.growthIn('Revenue doubled in a year.'), 100);
+    assert.equal(b.honest('Grew 3x to 40 clients', 'grew 3x, 40 clients'), 'Grew 3x to 40 clients'); assert.equal(b.honest('Grew 7x', 'grew 3x'), '');
+  },
 };
+
+/** A pretend internet with 30 AI and 30 fintech startups, and an AI that answers each kind of question. */
+function bestWorld(o = {}) {
+  const heard = [], call = {}, chosen = { second: '' }, ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+  const line = (k, i) => `${k}demo${i} raises $${i + 2} million in seed round. ${k}demo${i}, a Pune-based startup, builds ${k === 'Ai' ? 'AI agents for clinics' : 'payments software for shops'}. ${k}demo${i} was founded by Asha Rao.` + (i % 3 === 1 ? ` ${k}demo${i} said its revenue grew 3x to $4 million in FY26.` : '');
+  let turn = 0;
+  const site = (u, q, res) => {
+    if (u.includes('tavily')) {
+      const p = JSON.parse(q.payload), one = p.query.match(/^"(\w+?)demo(\d+)"/);
+      if (one) return res(200, { results: +one[2] === 8 ? [] : ['a', 'b'].map(s => ({ title: line(one[1], +one[2]).split('. ')[0], url: `https://${s}.example/${one[0].replace(/"/g, '')}`, content: line(one[1], +one[2]), published_date: ago(40) })) });
+      const k = /fintech|payment|lending|wealth|insurance|banking/i.test(p.query) ? 'Fin' : 'Ai', from = (turn++ * 7) % 28; return res(200, { results: Array.from({ length: 10 }, (_, j) => (from + j) % 30 + 1).map(i => ({ title: line(k, i).split('. ')[0], url: `https://news.example/${k}${i}`, content: line(k, i), published_date: ago(30) })) });
+    }
+    if (u.includes('tracxn.com/api')) { call.token = q.headers.accessToken; call.body = JSON.parse(q.payload); return o.tracxn === 403 ? res(403, {}) : res(200, { total_count: 90, result: Array.from({ length: 20 }, (_, i) => ({ name: 'Txdemo' + i, domain: 'tx' + i + '.example', stage: 'Seed', foundedYear: 2024, location: { country: 'India', city: 'Pune' }, description: { short: 'Private words of Tracxn ' + i }, totalEquityFunding: { amount: { USD: { value: (i + 2) * 1e6 } } } })) }); }
+    if (u.includes('groq')) {
+      if (o.aiDown) return res(429, {}, { 'retry-after': '9000' });
+      const [sys, user] = JSON.parse(q.payload).messages.map(x => x.content); heard.push(user); let out = {};
+      const names = [...user.matchAll(/^\[(\d+)\] (.+)$/gm)].map(x => [+x[1], x[2]]);
+      if (/You find young/.test(sys)) out = { startups: names.map(([n, t]) => ({ n, name: t.split(' ')[0], does: /Fin/.test(t) ? 'Payments software for shops' : 'AI agents for clinics', city: 'Pune', stage: 'seed', amount: (t.match(/\$\d+ million/) || [])[0] || '', sector: /Fin/.test(t) ? 'Fintech' : 'AI' })) };
+      else if (/senior venture investor/.test(sys)) out = { views: names.map(([n]) => ({ n, market: 80, competition: n === 2 ? null : 40, why: n === 3 ? 'Sells to 999 clinics' : 'Clear need', risk: 'Many rivals' })) };
+      else if (/lead partner/.test(sys)) out = { picks: names.slice(0, 10).map(([n]) => ({ n, view: 'Meet', why: 'Proven demand', risk: n === 1 ? 'Lost 999 clients' : 'Young', change: 'No paying users', ask: 'Who pays?' })) };
+      else if (/sceptical partner/.test(sys)) { const own = [...user.split('COLLEAGUE')[0].matchAll(/^\[(\d+)\] (.+)$/gm)].map(x => [+x[1], x[2]]); chosen.second = own[1][1]; out = { picks: own.slice(1, 11).map(([n]) => ({ n, view: 'Meet', why: 'Survives the attack', risk: 'Young', change: '', ask: 'Who pays?' })) }; }
+      return res(200, { choices: [{ message: { content: JSON.stringify(out) } }] });
+    }
+    return res(404, {});
+  };
+  const w = world({ web: site, keys: { TAVILY_API_KEY: 'a', GROQ_API_KEY: 'c', ...(o.tracxn ? { TRACXN_TOKEN: 'secret-tracxn' } : {}) } });
+  let off = 0; const fetch = w.box.UrlFetchApp.fetch; w.box.UrlFetchApp.fetch = (...a) => { off += 9000; return fetch(...a); }; // every request takes 9 seconds, so a run needs many steps
+  w.box.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.now() + off); } static now() { return Date.now() + off; } };
+  const go = (most = 60) => { let n = 0; while (w.props.BEST && n < most) { n++; const t0 = off; w.box.bestNext(); assert(off - t0 < 5.8 * 60000, 'one step took ' + (off - t0) / 1000 + ' s'); if (o.aiDown) for (const p of Object.keys(w.props)) if (p.startsWith('REST_')) w.props[p] = '0'; } return n; };
+  return { w, go, heard, call, get second() { return chosen.second; } };
+}
 let bad = 0;
 for (const [name, t] of Object.entries(tests)) { try { t(); console.log('PASS  ' + name); } catch (e) { bad++; console.log('FAIL  ' + name + '\n      ' + (e.stack || e).split('\n').slice(0, 6).join('\n      ')); } }
 process.exit(bad ? 1 : 0);
