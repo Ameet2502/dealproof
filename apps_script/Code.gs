@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.4.0'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.4.1'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -44,6 +44,7 @@ const TABS = {
   Competitors: ['Date', 'Checked For', 'Where', 'Company Name', 'What It Does', 'Country', 'Money Raised', 'Source'],
   'My list': ['Company Name', 'Website', 'Overview', 'Sector', 'City', 'Founders', 'Company Stage', 'Latest Round Amount', 'Lead Investor'],
   Filters: ['Filter', 'Sector', 'Geography', 'Stages', 'Looking For', 'How Many', 'Tracxn Feed', 'Use It'],
+  'Tracxn picks': ['Paste the rows you copied from Tracxn under the right filter name. Company names alone are enough', '', '', '', '', '', '', ''],
   'Best picks': ['Run', 'Rank', 'Company Name', 'Filter', 'View', 'Score', 'Known %', 'What It Does', 'Why It Wins', 'Strongest Argument Against', 'What Would Change My Mind', 'Ask The Founder', 'Country', 'Stage', 'Latest Round', 'Source', 'My Decision'],
   'Long list': ['Run', 'Filter', 'Rank', 'Score', 'Known %', 'Company Name', 'What It Does', 'Country', 'City', 'Founders', 'Stage', 'Latest Round', 'Round Date', 'Investors', 'Revenue Or Profit', 'Fundamentals', 'Balance Sheet', 'Market', 'The Ask', 'Fit', 'Competition', 'Evidence', 'Why This Score', 'Main Risk', 'Sites Naming It', 'Found Through', 'Source', 'What The Pages Say', 'Checked On'],
   Log: ['Time', 'What happened'],
@@ -164,6 +165,8 @@ function setup() {
   DEFAULTS.forEach(function (row) { if (!(row[0] in have)) settings.appendRow(row); });
   if (!('Sectors you can use' in have)) settings.appendRow(['Sectors you can use', '', SECTORS.map(function (s) { return s[0] + ': ' + s[1].map(function (b) { return b[0]; }).join(', '); }).join('\n')]);
   if (book.getSheetByName('Filters').getLastRow() < 2) book.getSheetByName('Filters').getRange(2, 1, FILTERS.length, FILTERS[0].length).setValues(FILTERS);
+  const paste = book.getSheetByName('Tracxn picks');
+  if (paste.getLastRow() < 2) { paste.getRange(2, 1, FILTERS.length * 32, 1).setValues([].concat.apply([], FILTERS.map(function (f) { return [[f[0]]].concat(Array.from({ length: 31 }, function () { return ['']; })); }))); paste.setColumnWidth(1, 320); }
   fillCountries(book);
   dropdowns(book);
   track(book, [], []); // puts right what an older version saved
@@ -1605,7 +1608,7 @@ function chatTool(a, w, s) {
     return page.slice(0, 5) === '%PDF-' ? 'This is a PDF, which I can\'t read here.' : plain(clean(page.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, ' ')), 5000);
   }
   if (a.tool === 'rows') {
-    const name = Object.keys(TABS).filter(function (t) { return same(t, a.tab) && t !== 'Settings' && t !== 'Log' && t !== 'Chat' && t !== 'Reports' && t !== 'Long list'; })[0] || 'Startups', tab = book.getSheetByName(name), n = tab ? tab.getLastRow() - 1 : 0;
+    const name = Object.keys(TABS).filter(function (t) { return same(t, a.tab) && t !== 'Settings' && t !== 'Log' && t !== 'Chat' && t !== 'Reports' && t !== 'Long list' && t !== 'Tracxn picks'; })[0] || 'Startups', tab = book.getSheetByName(name), n = tab ? tab.getLastRow() - 1 : 0;
     w.step('Reading the ' + name + ' tab');
     if (n < 1) return name + ' is empty.';
     if (name === 'My list') return readList(book).map(function (x) { return x.name; }).slice(0, 100).join(', ') || 'My list is empty.';
@@ -2216,7 +2219,7 @@ function bestFind(b, f, book, s, notes, late) {
     const rows = [];
     list.forEach(function (x) {
       const k = keyOf(x.name);
-      if (!k || have[k] || rows.length >= left || (x.country && !placeFits(x, f.places)) || (f.places.length && !x.country) || (f.stages.length && f.stages.indexOf(stageGroup(x.stage)) < 0)) return;
+      if (!k || have[k] || rows.length >= left || (from !== 'Tracxn picks' && ((x.country && !placeFits(x, f.places)) || (f.places.length && !x.country) || (f.stages.length && f.stages.indexOf(stageGroup(x.stage)) < 0)))) return; // what you chose by hand is always taken
       have[k] = 1;
       const o = { Run: b.run, Filter: f.name, 'Company Name': x.name, 'What It Does': x.about, Country: x.country, City: x.city, Founders: x.founders, Stage: x.stage, 'Latest Round': x.amount, 'Round Date': x.when || '', Investors: [x.lead].concat(x.investors || []).filter(Boolean).filter(once).join(', '), 'Revenue Or Profit': x.accounts, 'Found Through': from, Source: x.url, 'What The Pages Say': plain(x.web || '', 1200) };
       rows.push(TABS['Long list'].map(function (h) { return cell(o[h]); }));
@@ -2228,6 +2231,7 @@ function bestFind(b, f, book, s, notes, late) {
   if (left <= 0) return next();
   if (b.turn === 0) {
     if (key('TRACXN_TOKEN')) { const got = tracxnApi(f, left, notes); put(got.rows, 'Tracxn'); if (got.said) note('Tracxn, ' + f.name + ': ' + got.said); }
+    put(pasted(book, column(book, 'Filters', 'Filter').concat(FILTERS.map(function (x) { return x[0]; })).filter(Boolean))[f.name] || [], 'Tracxn picks');
     put(readList(book).filter(suits), 'My list');
     left = Math.min(left, Math.max(Math.ceil(f.many / 2) - mine.length, 0)); // at most half may be old finds, so that the run brings something new
     put(savedStartups(book).filter(suits), 'Your Sheet');
@@ -2254,6 +2258,44 @@ function bestAsks(f) {
     .concat([{ q: j(['promising', f.what, 'startups to watch 2026', where]), days: 0, more: web }, { q: j(['Y Combinator 2026', f.what, 'startup founders', where]), days: 0, more: web }, { q: j([f.what, 'startup revenue growth customers founded', where]), days: 365, more: news }, { q: j(['fastest growing', f.what, 'startups revenue', where]), days: 0, more: web }]);
 }
 
+/**
+ * Reads what you copied from a Tracxn list by hand, whatever its layout: whole rows, one field a line, or only names.
+ * A line that holds only a filter's name says which filter the lines below it belong to.
+ */
+function pasted(book, names) {
+  const tab = book.getSheetByName('Tracxn picks'), n = tab ? tab.getLastRow() - 1 : 0, out = {};
+  if (n < 1) return out;
+  const HEAD = /^(?:#|s\.? ?no\.?|logo|(?:company|startup)(?: name)?|name|overview|(?:short )?description|founded(?: year| in)?|year|location|city|country|(?:company )?stage|(?:total |latest |last )?(?:funding|round|equity)[\w ]*|investors?|(?:institutional|lead|key) investors?|sector|industry|practice areas?|feed|business models?|tracxn score|score|website|domain|founders?|employees?|follow(?:ing)?|add|compare|view|more|show more|add to .*|n\/a|-|undisclosed|private|active|deadpooled|acquired|public)$/i;
+  let filter = '', x = null;
+  tab.getRange(2, 1, Math.min(n, 1000), Math.max(tab.getLastColumn(), 1)).getValues().forEach(function (r) {
+    const cells = r.reduce(function (all, c) { return all.concat(String(c instanceof Date ? '' : c).split(/\n+/)); }, []).map(function (c) { return plain(clean(c), 400).replace(/^'/, ''); }).filter(Boolean);
+    if (!cells.length) return;
+    const to = cells.length === 1 && names.filter(function (m) { return same(m, cells[0]); })[0];
+    if (to) { filter = to; x = null; return; }
+    if (!filter) return;
+    if (cells.length > 1 && cells.filter(function (c) { return HEAD.test(c); }).length >= cells.length * 0.6) return; // the table's own headings
+    let own = false; // this row has named its company
+    cells.forEach(function (c) {
+      const cash = money(c), site = c.match(/^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?$/i), where = c.length < 60 && placeIn(c);
+      if (HEAD.test(c) || /^[\d.,%+\/()\s-]+$/.test(c)) return;
+      if (x && (cells.length > 1 ? own : true)) {
+        if (c.length > 60 || (cells.length > 1 && own && !x.about && c.split(' ').length > 5)) { if (!x.about) x.about = plain(c, 150); return; }
+        if (cash.length) { if (!x.amount) x.amount = cash[0].text; return; }
+        if (STAGE.test(c) && c.split(' ').length < 5) { if (!x.stage) x.stage = c.match(STAGE)[1]; return; }
+        if (site) { if (!x.site) x.site = 'https://' + site[1].toLowerCase(); return; }
+        if (where && c.split(/[\s,]+/).length < 6) { if (!x.country) { x.country = where.country; x.city = where.city || ''; } return; }
+        if (cells.length > 1) return; // another short cell of the same row, such as its investors
+      }
+      if (c.length > 60 || cash.length || c.length < 2) return;
+      x = { name: site ? site[1].split('.')[0].replace(/^./, function (a) { return a.toUpperCase(); }) : c, about: '', city: '', country: '', founders: '', stage: '', amount: '', lead: '', investors: [], accounts: '', web: '' }; own = true;
+      out[filter] = out[filter] || [];
+      if (!out[filter].some(function (y) { return keyOf(y.name) === keyOf(x.name); })) out[filter].push(x);
+    });
+  });
+  Object.keys(out).forEach(function (k) { out[k].forEach(function (y) { y.url = y.site || TRACXN; }); });
+  return out;
+}
+
 /** Startups already in the Sheet, with the facts that were checked when they were found. */
 function savedStartups(book) {
   const tab = book.getSheetByName('Startups'), n = tab.getLastRow() - 1, H = TABS.Startups, past = history(book), known = function (v) { v = String(v || ''); return /^(?:Not public|No public deck)$/.test(v) ? '' : v; };
@@ -2271,7 +2313,7 @@ function bestResearch(b, filters, book, notes, late) {
   if (!x) { b.step = 'judge'; b.at = b.turn = 0; return true; }
   if (searchKeys().length && QUOTA > 0) {
     const d = { name: x['Company Name'], about: x['What It Does'], founders: x.Founders, accounts: x['Revenue Or Profit'], accountsUrl: '', deck: '', country: x.Country, city: x.City, amount: x['Latest Round'], web: '', mine: false }, begun = QUOTA;
-    const pages = search('"' + d.name + '" ' + [d.about.split(' ').slice(0, 6).join(' '), 'startup revenue growth customers funding founders'].join(' '), 0, notes, { full: true, exact: true, many: 8, country: d.country }), sites = {}, lines = [];
+    const pages = search('"' + d.name + '" ' + [isPrivate(x) ? (filters.filter(function (f) { return f.name === x.Filter; })[0] || {}).what || '' : d.about.split(' ').slice(0, 6).join(' '), 'startup revenue growth customers funding founders'].join(' '), 0, notes, { full: true, exact: true, many: 8, country: d.country }), sites = {}, lines = [];
     if (QUOTA === begun) { b.nosearch = (b.nosearch || 0) + 1; if (b.nosearch < 4) return false; }
     b.nosearch = 0;
     let round = null;
@@ -2293,7 +2335,7 @@ function bestResearch(b, filters, book, notes, late) {
     let text = ''; useful.forEach(function (u) { if (text.length + u[2].length < 1300) text += (text ? ' ' : '') + u[2]; });
     x.Founders = d.founders; x['Revenue Or Profit'] = d.accounts; x.Country = d.country; x.City = d.city;
     if (round && !(x['Round Date'] > round[0])) x['Round Date'] = round[0];
-    if (text) x['What The Pages Say'] = plain(x['Found Through'] === 'Tracxn' || !x['What The Pages Say'] ? text : text.length > 500 ? text : x['What The Pages Say'] + ' ' + text, 1300);
+    if (text) x['What The Pages Say'] = plain(isPrivate(x) || !x['What The Pages Say'] ? text : text.length > 500 ? text : x['What The Pages Say'] + ' ' + text, 1300);
     x['Sites Naming It'] = Object.keys(sites).length;
   }
   x['Checked On'] = iso(Date.now());
@@ -2346,9 +2388,10 @@ function bestScore(x, f, s, ai) {
 function cardOf(x, i, n) {
   return '[' + i + '] ' + x['Company Name'] + '\n' + [['Does', x['What It Does']], ['Filter', x.Filter], ['Country', x.Country], ['Stage', x.Stage], ['Latest round', x['Latest Round'] + (x['Round Date'] ? ', ' + x['Round Date'] : '')], ['Investors', plain(x.Investors, 120)], ['Founders', x.Founders], ['Accounts', x['Revenue Or Profit'] || 'not public'], ['Sites that name it', x['Sites Naming It']], ['Score so far', x.Score === '' ? '' : x.Score + ' with ' + x['Known %'] + '% of the facts known']].filter(function (p) { return p[1] !== '' && p[1] !== undefined; }).map(function (p) { return p[0] + ': ' + p[1]; }).join('\n') + '\nPages: ' + plain(x['What The Pages Say'], n);
 }
+function isPrivate(x) { return ['Tracxn', 'Tracxn picks', 'My list'].indexOf(x['Found Through']) >= 0; }
 /** What the AI may see of a startup that came from Tracxn or your own list: its name and the public web, unless you allow more in Settings. */
 function publicOnly(x, s) {
-  if ((x['Found Through'] !== 'Tracxn' && x['Found Through'] !== 'My list') || /^yes$/i.test(String(s['AI may read Tracxn details']).trim())) return x;
+  if (!isPrivate(x) || /^yes$/i.test(String(s['AI may read Tracxn details']).trim())) return x;
   const y = Object.assign({}, x); ['What It Does', 'City', 'Founders', 'Stage', 'Latest Round', 'Round Date', 'Investors', 'Revenue Or Profit', 'Country', 'Score'].forEach(function (h) { y[h] = ''; });
   if (y['Sites Naming It'] === '' || !Number(y['Sites Naming It'])) y['What The Pages Say'] = 'nothing found on the public web';
   return y;

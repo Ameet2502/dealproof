@@ -87,7 +87,7 @@ const tests = {
   'set up is repeatable and makes one daily trigger'() {
     const w = world({ web });
     w.box.setup(); w.box.setup();
-    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'Timeline', 'Reports', 'News', 'Openings', 'VCs', 'Funds', 'Deals', 'Competitors', 'My list', 'Filters', 'Best picks', 'Long list', 'Log']);
+    assert.deepEqual(Object.keys(w.tabs), ['Chat', 'Settings', 'Startups', 'Timeline', 'Reports', 'News', 'Openings', 'VCs', 'Funds', 'Deals', 'Competitors', 'My list', 'Filters', 'Tracxn picks', 'Best picks', 'Long list', 'Log']);
     assert.deepEqual([...w.triggers].sort(), ['chatCell', 'daily']);
     assert.equal(w.tabs.Settings.rows.filter(r => r[0] === 'Sectors').length, 1);
   },
@@ -452,7 +452,7 @@ const tests = {
     const w = world({ web, keys: { GROQ_API_KEY: 'secret-groq', LAST_BACKUP: '0' } }); w.box.setup(); w.box.savePasscode('correct horse battery'); w.tabs.Settings.rows.find(r => r[0] === 'Send to')[1] = 'team@example.com';
     w.tabs.Startups.rows.push(['2026-12-23', 'Quote "Demo", Ltd', '=HYPERLINK("x")', 'Fintech']); w.box.daily();
     const b = w.mail.find(m => /backup/.test(m.subject)); assert.equal(b.to, 'me@example.com', 'never to Send to'); const all = b.attachments[0].parts, csv = all.find(f => f.name === 'Startups.csv').data;
-    assert(csv.includes('"Quote ""Demo"", Ltd"') && csv.includes('"\'=HYPERLINK(""x"")"'), csv.slice(-300)); assert.equal(all.length, 16); assert(!/secret-groq|correct horse/.test(JSON.stringify(b)));
+    assert(csv.includes('"Quote ""Demo"", Ltd"') && csv.includes('"\'=HYPERLINK(""x"")"'), csv.slice(-300)); assert.equal(all.length, 17); assert(!/secret-groq|correct horse/.test(JSON.stringify(b)));
     const n = w.mail.length; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'not again the same day'); assert(w.mail.length > n);
     w.props.LAST_BACKUP = '0'; w.tabs.Settings.rows.find(r => r[0] === 'Weekly backup email')[1] = 'NO'; w.props.LAST_SENT = ''; w.box.daily(); assert.equal(w.mail.filter(m => /backup/.test(m.subject)).length, 1, 'off means off');
   },
@@ -654,6 +654,18 @@ const tests = {
     const page = JSON.stringify(m.w.box.board(false)); assert(!/Txdemo|Long list|Best picks/.test(page), 'nothing of it is on the public page');
     const no = bestWorld({ tracxn: 403 }); no.w.box.setup(); no.w.tabs.Filters.rows.splice(2, 3); no.w.box.bestStart(); no.go(); assert(no.w.tabs.Log.rows.some(r => /plan or credits don't allow/.test(r[1]))); assert.equal(no.w.tabs['Long list'].rows.length, 21, 'the web fills the list');
   },
+  'best of 20: rows copied from Tracxn by hand, in any layout'() {
+    const m = bestWorld(), w = m.w; w.box.setup(); const P = w.tabs['Tracxn picks'].rows, at = n => P.findIndex(r => r[0] === n);
+    const put = (n, rows) => rows.forEach((r, i) => { P[at(n) + 1 + i] = r; });
+    put('AI', [['Company Name', 'Short Description', 'Founded Year', 'Location', 'Stage', 'Total Funding', 'Investors'], ['Handdemo', 'Secret words: voice agents that answer calls for clinics', 2023, 'Bengaluru', 'Seed', '$2.5M', 'Sample Capital'], [1, 'Rowdemo\nrowdemo.ai', 'Secret words: AI that writes code for old banks', 'Pune, India', 'Series A', '$12M']]);
+    put('Fintech', [['Linedemo'], ['Secret words: lends to small shops across India against their UPI sales'], ['Mumbai'], ['Seed'], ['$1M'], ['Nextdemo'], ['nextdemo.com'], ['Series A']]);
+    put('Consumer', [['Onlydemo'], ['Namesdemo Foods'], ['Onlydemo']]);
+    const got = JSON.parse(JSON.stringify(w.box.pasted(w.box.SpreadsheetApp.getActive(), ['AI', 'Fintech', 'Consumer', 'Legal tech'])));
+    assert.deepEqual(got.AI.map(x => [x.name, x.stage, x.country, x.amount]), [['Handdemo', 'Seed', 'India', '$2.5 million'], ['Rowdemo', 'Series A', 'India', '$12 million']]);
+    assert.deepEqual(got.Fintech.map(x => [x.name, x.stage, x.country]), [['Linedemo', 'Seed', 'India'], ['Nextdemo', 'Series A', '']]); assert.deepEqual(got.Consumer.map(x => x.name), ['Onlydemo', 'Namesdemo Foods']); assert(!got['Legal tech']);
+    w.tabs.Filters.rows.splice(2, 3); w.box.bestStart(); m.go(); const H = w.tabs['Long list'].rows[0], L = w.tabs['Long list'].rows.slice(1);
+    assert.equal(L[0][H.indexOf('Company Name')], 'Handdemo', 'yours come first'); assert.equal(L.length, 20); assert(!m.heard.some(t => /Secret words/.test(t)), 'the AI sees only the name'); assert(!m.sent.some(q => /Secret words|voice agents that/.test(q)), 'and so does the search service'); assert(m.sent.some(q => /"Handdemo"/.test(q)));
+  },
   'best of 20: a wrong filter is explained, a crash is tried again, Sunday starts it'() {
     const m = bestWorld(); m.w.box.setup(); m.w.tabs.Filters.rows[1][1] = 'Spaceships'; m.w.tabs.Filters.rows[2][2] = 'Atlantis';
     const said = m.w.box.bestStart(); assert.match(said, /Spaceships/); assert.match(said, /Atlantis/); assert(!m.w.props.BEST);
@@ -670,12 +682,12 @@ const tests = {
 
 /** A pretend internet with 30 AI and 30 fintech startups, and an AI that answers each kind of question. */
 function bestWorld(o = {}) {
-  const heard = [], call = {}, chosen = { second: '' }, ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
+  const heard = [], sent = [], call = {}, chosen = { second: '' }, ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
   const line = (k, i) => `${k}demo${i} raises $${i + 2} million in seed round. ${k}demo${i}, a Pune-based startup, builds ${k === 'Ai' ? 'AI agents for clinics' : 'payments software for shops'}. ${k}demo${i} was founded by Asha Rao.` + (i % 3 === 1 ? ` ${k}demo${i} said its revenue grew 3x to $4 million in FY26.` : '');
   let turn = 0;
   const site = (u, q, res) => {
     if (u.includes('tavily')) {
-      const p = JSON.parse(q.payload), one = p.query.match(/^"(\w+?)demo(\d+)"/);
+      const p = JSON.parse(q.payload); sent.push(p.query); const one = p.query.match(/^"(\w+?)demo(\d+)"/);
       if (one) return res(200, { results: +one[2] === 8 ? [] : ['a', 'b'].map(s => ({ title: line(one[1], +one[2]).split('. ')[0], url: `https://${s}.example/${one[0].replace(/"/g, '')}`, content: line(one[1], +one[2]), published_date: ago(40) })) });
       const k = /fintech|payment|lending|wealth|insurance|banking/i.test(p.query) ? 'Fin' : 'Ai', from = (turn++ * 7) % 28; return res(200, { results: Array.from({ length: 10 }, (_, j) => (from + j) % 30 + 1).map(i => ({ title: line(k, i).split('. ')[0], url: `https://news.example/${k}${i}`, content: line(k, i), published_date: ago(30) })) });
     }
@@ -696,7 +708,7 @@ function bestWorld(o = {}) {
   let off = 0; const fetch = w.box.UrlFetchApp.fetch; w.box.UrlFetchApp.fetch = (...a) => { off += 9000; return fetch(...a); }; // every request takes 9 seconds, so a run needs many steps
   w.box.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.now() + off); } static now() { return Date.now() + off; } };
   const go = (most = 60) => { let n = 0; while (w.props.BEST && n < most) { n++; const t0 = off; w.box.bestNext(); assert(off - t0 < 5.8 * 60000, 'one step took ' + (off - t0) / 1000 + ' s'); if (o.aiDown) for (const p of Object.keys(w.props)) if (p.startsWith('REST_')) w.props[p] = '0'; } return n; };
-  return { w, go, heard, call, get second() { return chosen.second; } };
+  return { w, go, heard, sent, call, get second() { return chosen.second; } };
 }
 let bad = 0;
 for (const [name, t] of Object.entries(tests)) { try { t(); console.log('PASS  ' + name); } catch (e) { bad++; console.log('FAIL  ' + name + '\n      ' + (e.stack || e).split('\n').slice(0, 6).join('\n      ')); } }
