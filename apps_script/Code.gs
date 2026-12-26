@@ -10,7 +10,7 @@
  * choose "setup" next to Debug, press Run and allow access.
  */
 
-const VERSION = '1.4.5'; // shown by the health check. Raise it with every deployment
+const VERSION = '1.5.0'; // shown by the health check. Raise it with every deployment
 const ZONE = 'Asia/Kolkata';
 const MOST = 10;
 const SOCIAL = /(?:^|\.)(?:instagram|facebook|linkedin|twitter|x|threads|youtube|reddit|quora|pinterest|tiktok|tracxn|tavily)\.(?:com|net)$/; // posts repeat old news, so the morning run skips them
@@ -2140,15 +2140,17 @@ function bestAgain() {
   const rows = book.getSheetByName('Long list') ? longRows(book) : [];
   if (!rows.length) return 'The Long list tab is empty. Start a full run first.';
   if (!hasAi()) return 'Add a free Groq or Gemini key first: VC Daily menu, Add or change a key.';
+  let missed = 0;
   rows.forEach(function (x) { // reads the figures again from the lines that were kept
+    if (x['Sites Naming It'] === '' && searchKeys().length) { missed++; if (x['Checked On'] !== '') { x['Checked On'] = ''; longSave(book, x); } return; } // never really looked up
     const now = bestFigure(sentences(x['What The Pages Say']).map(function (l) { return earned(l, ''); }).filter(Boolean), x['Revenue Or Profit']);
     const later = laterStage(x, sentences(x['What The Pages Say']));
     if (now !== x['Revenue Or Profit'] || later !== x.Stage) { x['Revenue Or Profit'] = now; x.Stage = later; longSave(book, x); }
   });
   store.deleteProperty('BEST_DRAFT');
-  store.setProperty('BEST', JSON.stringify({ run: iso(Date.now()), step: 'judge', at: 0, turn: 0, waits: 0, fails: 0, seen: Date.now() }));
-  bestSoon(1000); note('Best of 20 is choosing again from ' + rows.length + ' startups, without new searches.');
-  return 'Started. The ' + rows.length + ' startups in the Long list are scored and compared again, without new web searches. You get the result by email in about 10 minutes.';
+  store.setProperty('BEST', JSON.stringify({ run: iso(Date.now()), step: missed ? 'research' : 'judge', at: 0, turn: 0, waits: 0, fails: 0, seen: Date.now() }));
+  bestSoon(1000); note('Best of 20 is choosing again from ' + rows.length + ' startups, ' + (missed ? missed + ' of them are looked up first.' : 'without new searches.'));
+  return 'Started. The ' + rows.length + ' startups in the Long list are scored and compared again, ' + (missed ? 'after a search for the ' + missed + ' that were never looked up' : 'without new web searches') + '. You get the result by email in about 10 minutes.';
 }
 function bestAgainNow() { const ui = SpreadsheetApp.getUi(); ui.alert('Best of 20', bestAgain(), ui.ButtonSet.OK); }
 
@@ -2265,6 +2267,8 @@ function bestFind(b, f, book, s, notes, late) {
     if (key('TRACXN_TOKEN')) { const got = tracxnApi(f, left, notes); put(got.rows, 'Tracxn'); if (got.said) note('Tracxn, ' + f.name + ': ' + got.said); }
     put(pasted(book, column(book, 'Filters', 'Filter').concat(FILTERS.map(function (x) { return x[0]; })).filter(Boolean))[f.name] || [], 'Tracxn picks');
     put(readList(book).filter(suits), 'My list');
+    const yc = Math.ceil(f.many / 4) - mine.filter(function (x) { return x['Found Through'] === 'Y Combinator'; }).length; // a quarter of the list
+    if (yc > 0 && left > 0) { const room = left; left = Math.min(left, yc); const took = put(ycStartups(f, notes), 'Y Combinator'); left = room - took; }
     left = Math.min(left, Math.max(Math.ceil(f.many / 2) - mine.length, 0)); // at most half may be old finds, so that the run brings something new
     put(savedStartups(book).filter(suits), 'Your Sheet');
     b.turn = 1; return true;
@@ -2279,6 +2283,25 @@ function bestFind(b, f, book, s, notes, late) {
   }
   b.turn++;
   return true;
+}
+
+/** Young startups from the open copy of Y Combinator's directory, which is renewed every day and needs no key. The largest teams come first. */
+function ycStartups(f, notes) {
+  const now = new Date(), names = [], out = [], seasons = ['winter', 'spring', 'summer', 'fall'];
+  for (let i = 0, y = now.getFullYear(), q = Math.floor(now.getMonth() / 3); i < 5; i++) { names.push(seasons[q] + '-' + y); if (--q < 0) { q = 3; y--; } }
+  names.forEach(function (n) {
+    let list = [];
+    try { const r = UrlFetchApp.fetch('https://raw.githubusercontent.com/yc-oss/api/main/batches/' + n + '.json', { muteHttpExceptions: true }); if (r.getResponseCode() === 200) list = JSON.parse(r.getContentText()); } catch (e) { notes.push('The Y Combinator list didn\'t answer'); }
+    (Array.isArray(list) ? list : []).forEach(function (c) {
+      const about = plain(c.one_liner, 150), more = plain(c.long_description, 900), of = [].concat(c.industries || [], c.tags || []).map(function (x) { return String(x).toLowerCase().replace(/[^a-z]/g, ''); }), has = function (x) { return of.indexOf(x) >= 0; };
+      if (c.status !== 'Active' || c.nonprofit || !c.name || !about) return;
+      const w = classify(about, about), law = has('legal') || has('legaltech'), money2 = has('fintech') && ([].concat(c.industries || []).indexOf('Fintech') >= 0 || w[0] === 'Fintech'), home = has('consumer'), fits = f.sector === 'Law' ? law : f.sector === 'Fintech' ? money2 : f.sector === 'Consumer' ? home : f.sector === 'AI' ? has('ai') && !law && !money2 && !home && !has('industrials') && !has('healthcare') : same(w[0], f.sector) || same(w[1], f.sector);
+      if (!fits) return;
+      const at = placeIn(String(c.all_locations || '').split(';')[0]) || { country: '', city: '' }, team = Number(c.team_size) || 0, name = plain(c.name, 60);
+      out.push({ name: name, about: about, founders: '', city: at.city, country: at.country, stage: '', amount: '', lead: 'Y Combinator', investors: [], sector: f.sector, subsector: '', url: /^https:\/\/www\.ycombinator\.com\//.test(c.url) ? c.url : '', when: '', accounts: '', team: team, web: name + ' is in the ' + plain(c.batch, 20) + ' batch of Y Combinator' + (team ? ' with a team of ' + team : '') + '. ' + more });
+    });
+  });
+  return out.sort(function (p, q) { return q.team - p.team; });
 }
 
 /** Too late to enter early: Series C and beyond, or a round of more than about $100 million. */

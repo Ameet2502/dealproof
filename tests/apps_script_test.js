@@ -698,7 +698,16 @@ const tests = {
     for (const f of ['AI', 'Fintech']) { const F = L.filter(x => x.Filter === f); assert.deepEqual(F.map(x => x.Rank), F.map((_, i) => i + 1), 'the tab is in order'); const p = F.map(x => x.Fundamentals !== '' && x.Fundamentals >= 50); assert.equal(p.lastIndexOf(true), p.filter(Boolean).length - 1, 'proven numbers first'); }
     assert.equal(L[0]['Tracxn Link'], 'https://www.google.com/search?q=' + encodeURIComponent(`site:tracxn.com "${L[0]['Company Name']}"`)); const P = m.w.tabs['Best picks'].rows; assert(P.slice(1).every(r => r[P[0].indexOf('Tracxn Link')].includes(r[2])));
     P[1][P[0].indexOf('Tracxn Link')] = ''; m.w.box.setup(); assert(P[1][P[0].indexOf('Tracxn Link')].includes(P[1][2]), 'older rows get a link too');
+    const S = H().indexOf('Sites Naming It'), rows = m.w.tabs['Long list'].rows, gap = rows[3][H().indexOf('Company Name')]; rows[3][S] = ''; const before = JSON.parse(m.w.props.SEARCHES).used; assert.match(m.w.box.bestAgain(), /after a search for the 1 that/); m.go(); assert.equal(JSON.parse(m.w.props.SEARCHES).used, before + 1); assert.notEqual(rows.find(r => r[H().indexOf('Company Name')] === gap)[S], '');
     const s = bestWorld({ quick: true }); s.w.box.setup(); s.w.tabs.Settings.rows.find(r => r[0] === 'Web searches per month')[1] = 8; s.w.tabs.Filters.rows.splice(3, 2); s.w.box.bestStart(); assert(s.go(60) < 40); assert(!s.w.props.BEST, 'with the month used up it still finishes'); assert(JSON.parse(s.w.props.SEARCHES).used <= 8);
+  },
+  'best of 20: Y Combinator\'s open list fills a quarter'() {
+    const c = (name, over = {}) => ({ name, one_liner: 'AI agents for clinics', long_description: name + ' answers calls.', team_size: 4, status: 'Active', industries: ['B2B'], tags: ['AI'], batch: 'Fall 2026', all_locations: 'Bengaluru, KA, India', url: 'https://www.ycombinator.com/companies/x', ...over });
+    const list = [c('Yaone'), c('Yatwo', { team_size: 9 }), c('Yafin', { industries: ['Fintech'], one_liner: 'Payments for shops' }), c('Yalaw', { tags: ['AI', 'LegalTech'] }), c('Yagone', { status: 'Inactive' }), ...Array.from({ length: 9 }, (_, i) => c('Yamore' + i, { team_size: 1 }))];
+    const m = bestWorld({ yc: list }), b = m.w.box; b.setup(); const F = sector => b.ycStartups({ sector, places: [] }, []);
+    assert.deepEqual([...F('AI')].map(x => x.name).slice(0, 2), ['Yatwo', 'Yaone'], 'larger team first'); assert.deepEqual([...F('Fintech')].map(x => x.name), ['Yafin']); assert.deepEqual([...F('Law')].map(x => x.name), ['Yalaw']); assert.equal(F('AI')[0].country, 'India'); assert(!F('AI').some(x => x.name === 'Yagone'));
+    m.w.tabs.Filters.rows.splice(3, 2); b.bestStart(); m.go(90); const H = m.w.tabs['Long list'].rows[0], L = m.w.tabs['Long list'].rows.slice(1).map(r => Object.fromEntries(H.map((h, i) => [h, r[i]])));
+    assert.equal(L.filter(x => x.Filter === 'AI' && x['Found Through'] === 'Y Combinator').length, 5, 'at most a quarter'); assert.equal(L.filter(x => x.Filter === 'AI').length, 20); assert.equal(L.find(x => x['Company Name'] === 'Yafin').Filter, 'Fintech'); assert(L.filter(x => x['Found Through'] === 'Y Combinator').every(x => x['Latest Round'] === '' && x.Fundamentals === ''), 'nothing is made up');
   },
   'best of 20: growth and scores are read carefully'() {
     const b = world({}).box; assert.equal(b.growthIn('Its revenue grew 3x last year.'), 200); assert.equal(b.growthIn('ARR rose by 140% in FY26.'), 140); assert.equal(b.growthIn('Users grew 5x.'), null); assert.equal(b.growthIn('It aims to grow revenue 10x.'), null); assert.equal(b.growthIn('Revenue doubled in a year.'), 100);
@@ -719,13 +728,14 @@ const tests = {
 function bestWorld(o = {}) {
   const heard = [], sent = [], call = {}, chosen = { second: '' }, ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10);
   const line = (k, i) => `${k}demo${i} raises $${i + 2} million in seed round. ${k}demo${i}, a Pune-based startup, builds ${k === 'Ai' ? 'AI agents for clinics' : 'payments software for shops'}. ${k}demo${i} was founded by Asha Rao.` + (i % 3 === 1 ? ` ${k}demo${i} said its revenue grew 3x to $4 million in FY26.` : '');
-  let turn = 0;
+  let turn = 0; const m0 = {};
   const site = (u, q, res) => {
     if (u.includes('tavily')) {
       const p = JSON.parse(q.payload); sent.push(p.query); const one = p.query.match(/^"(\w+?)demo(\d+)"/);
       if (one) return res(200, { results: +one[2] === 8 ? [] : ['a', 'b'].map(s => ({ title: line(one[1], +one[2]).split('. ')[0], url: `https://${s}.example/${one[0].replace(/"/g, '')}`, content: line(one[1], +one[2]) + (+one[2] === o.late ? ` ${one[1]}demo${one[2]} has raised $209M in total funding.` : ''), published_date: ago(40) })) });
       const k = /fintech|payment|lending|wealth|insurance|banking/i.test(p.query) ? 'Fin' : 'Ai', from = (turn++ * 7) % 28; return res(200, { results: Array.from({ length: 10 }, (_, j) => (from + j) % 30 + 1).map(i => ({ title: line(k, i).split('. ')[0], url: `https://news.example/${k}${i}`, content: line(k, i), published_date: ago(30) })) });
     }
+    if (u.includes('yc-oss')) return o.yc && !m0.done ? res(200, (m0.n = (m0.n || 0) + 1) % 5 === 1 ? o.yc : []) : res(404, '');
     if (u.includes('tracxn.com/api')) { call.token = q.headers.accessToken; call.body = JSON.parse(q.payload); return o.tracxn === 403 ? res(403, {}) : res(200, { total_count: 90, result: Array.from({ length: 20 }, (_, i) => ({ name: 'Txdemo' + i, domain: 'tx' + i + '.example', stage: 'Seed', foundedYear: 2024, location: { country: 'India', city: 'Pune' }, description: { short: 'Private words of Tracxn ' + i }, totalEquityFunding: { amount: { USD: { value: (i + 2) * 1e6 } } } })) }); }
     if (u.includes('groq')) {
       if (o.aiDown) return res(429, {}, { 'retry-after': '9000' });
