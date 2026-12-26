@@ -631,7 +631,7 @@ const tests = {
     const a = L.find(x => x['Company Name'] === 'Aidemo1'); assert.equal(a.Fundamentals, 90, JSON.stringify(a)); assert.equal(a.Market, 80); assert.equal(a.Founders, 'Asha Rao'); assert(a['Known %'] >= 60 && a.Score > 60);
     const thin = L.find(x => x['Company Name'] === 'Aidemo8'); assert.equal(thin.Fundamentals, '', 'unknown stays blank'); assert(thin.Score < a.Score); assert(!L.some(x => /999/.test(JSON.stringify(x))), 'an invented number is dropped');
     for (const f of ['AI', 'Fintech']) assert.deepEqual(L.filter(x => x.Filter === f).map(x => x.Rank).sort((p, q) => p - q), Array.from({ length: 20 }, (_, i) => i + 1));
-    const P = m.w.tabs['Best picks'].rows; assert.equal(P.length, 11); assert.equal(P[1][2], m.second, 'the second pass decides'); assert.equal(P[1][4], 'Meet'); assert(!/999/.test(JSON.stringify(P)));
+    const P = m.w.tabs['Best picks'].rows; assert.equal(P.length, 11); assert.equal(P[1][2], m.second, 'the second pass decides'); assert.equal(P[1][4], 'Meet'); assert(P.slice(1).every(r => r[8].startsWith(r[2] + ' ')), 'every reason sits on its own company: ' + P.slice(1).map(r => r[2] + '=' + r[8]).join('; ')); assert(!/999/.test(JSON.stringify(P)));
     assert.equal(m.w.mail.length, 1); const e = m.w.mail[0]; assert.equal(e.to, 'me@example.com'); assert.match(e.body, /The best of 40 startups/); assert.match(e.body, /second pass attacked/); assert(!/[\u2014\u2015]/.test(e.body));
     const file = e.attachments[0]; assert.match(file.name, /^best-startups-.*\.xlsx$/); assert.equal(file.parts.filter(p => /sheet\d/.test(p.name)).length, 3); if (process.env.XLSX_OUT) fs.writeFileSync(process.env.XLSX_OUT, JSON.stringify(file.parts.map(p => [p.name, p.data])));
     assert(m.w.asked.filter(u => u.includes('tavily')).length <= 65, 'searches ' + m.w.asked.filter(u => u.includes('tavily')).length); assert.equal(JSON.parse(m.w.props.SEARCHES).used, m.w.asked.filter(u => u.includes('tavily')).length, 'every search is counted');
@@ -676,6 +676,11 @@ const tests = {
   },
   'best of 20: growth and scores are read carefully'() {
     const b = world({}).box; assert.equal(b.growthIn('Its revenue grew 3x last year.'), 200); assert.equal(b.growthIn('ARR rose by 140% in FY26.'), 140); assert.equal(b.growthIn('Users grew 5x.'), null); assert.equal(b.growthIn('It aims to grow revenue 10x.'), null); assert.equal(b.growthIn('Revenue doubled in a year.'), 100);
+    const E = (l, u) => b.earned(l, u || 'https://n.example/a');
+    assert.equal(E('Metademo revenue rose to INR 42 Cr in FY26.'), 'Revenue \u20b942 crore in FY2026'); assert.equal(E('Demo passed $25M in ARR this month.'), 'Revenue $25 million, year not stated'); assert.equal(E('Demo claims a Rs 100 crore revenue business in FY26.'), 'Revenue \u20b9100 crore in FY2026'); assert.equal(E('Net loss widened to Rs 5 crore in FY25'), 'Loss \u20b95 crore in FY2025'); assert.equal(E('Demo hit 3x growth, with revenue up 200% to $4 million'), 'Revenue $4 million, year not stated');
+    for (const l of ['Demo has no revenue and a $6 billion valuation', 'A memory layer for revenue teams, it raised \u20ac2.6 million', 'Revenue: \u20b911.2 Investors', 'Demo, with revenue still small, is valued at $6 billion', 'It aims for revenue of $90 million', 'Demo revenue is estimated at $5 million', 'Revenue teams love it. $30 million Series A']) assert.equal(E(l), '', l);
+    assert.equal(E('Demo revenue is $5 million', 'https://getlatka.com/x'), ''); assert.equal(b.money('a loss of $450,000, up')[0].text, '$450,000');
+    assert(b.isLate({ stage: 'Series E' }) && b.isLate({ amount: '$350 million' }) && b.isLate({ amount: '\u20b91,000 crore' }) && !b.isLate({ stage: 'Series A', amount: '\u20b9150 crore' }) && !b.isLate({}));
     assert.equal(b.honest('Grew 3x to 40 clients', 'grew 3x, 40 clients'), 'Grew 3x to 40 clients'); assert.equal(b.honest('Grew 7x', 'grew 3x'), '');
   },
 };
@@ -697,9 +702,9 @@ function bestWorld(o = {}) {
       const [sys, user] = JSON.parse(q.payload).messages.map(x => x.content); heard.push(user); let out = {};
       const names = [...user.matchAll(/^\[(\d+)\] (.+)$/gm)].map(x => [+x[1], x[2]]);
       if (/You find young/.test(sys)) out = { startups: names.map(([n, t]) => ({ n, name: t.split(' ')[0], does: /Fin/.test(t) ? 'Payments software for shops' : 'AI agents for clinics', city: 'Pune', stage: 'seed', amount: (t.match(/\$\d+ million/) || [])[0] || '', sector: /Fin/.test(t) ? 'Fintech' : 'AI' })) };
-      else if (/senior venture investor/.test(sys)) out = { views: names.map(([n]) => ({ n, market: 80, competition: n === 2 ? null : 40, why: n === 3 ? 'Sells to 999 clinics' : 'Clear need', risk: 'Many rivals' })) };
-      else if (/lead partner/.test(sys)) out = { picks: names.slice(0, 10).map(([n]) => ({ n, view: 'Meet', why: 'Proven demand', risk: n === 1 ? 'Lost 999 clients' : 'Young', change: 'No paying users', ask: 'Who pays?' })) };
-      else if (/sceptical partner/.test(sys)) { const own = [...user.split('COLLEAGUE')[0].matchAll(/^\[(\d+)\] (.+)$/gm)].map(x => [+x[1], x[2]]); chosen.second = own[1][1]; out = { picks: own.slice(1, 11).map(([n]) => ({ n, view: 'Meet', why: 'Survives the attack', risk: 'Young', change: '', ask: 'Who pays?' })) }; }
+      else if (/senior venture investor/.test(sys)) out = { views: names.map(([n]) => ({ n: names.length + 1 - n, name: names[n - 1][1], market: 80, competition: n === 2 ? null : 40, why: n === 3 ? 'Sells to 999 clinics' : 'Clear need', risk: 'Many rivals' })) };
+      else if (/lead partner/.test(sys)) out = { picks: names.slice(3, 13).map(([n, name], i) => ({ n: i + 1, name, view: 'Meet', why: name + ' has proven demand', risk: n === 4 ? 'Lost 999 clients' : 'Young', change: 'No paying users', ask: 'Who pays?' })) };
+      else if (/sceptical partner/.test(sys)) { const own = [...user.split('COLLEAGUE')[0].matchAll(/^\[(\d+)\] (.+)$/gm)].map(x => [+x[1], x[2]]); chosen.second = own[1][1]; out = { picks: own.slice(1, 11).map(([n, name], i) => ({ n: i + 1, name, view: 'Meet', why: name + ' survives the attack', risk: 'Young', change: '', ask: 'Who pays?' })) }; }
       return res(200, { choices: [{ message: { content: JSON.stringify(out) } }] });
     }
     return res(404, {});
