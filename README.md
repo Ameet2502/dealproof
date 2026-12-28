@@ -38,7 +38,7 @@ To run it in the browser instead, press **Code**, **Codespaces**, **Create codes
 
 ## Add an AI model
 
-Without one, the app uses built-in rules and misses things worded in unusual ways.
+Without one, built-in rules and a small offline reader find the claims. The reader needs no key, no internet and has no daily limit. An AI model still finds more when the wording is unusual.
 
 1. Create a free key at [console.groq.com/keys](https://console.groq.com/keys).
 2. In `.env`, set `LLM_MODEL=openai/gpt-oss-120b` and paste the key after `LLM_API_KEY=`. Restart the app.
@@ -92,7 +92,7 @@ The AI only finds and words things. Code checks that every quote is really in th
 
 - Most startups don't publish decks or accounts. The daily email finds them only when a news story, filing report or the company itself has made them public.
 - Scores order your reading. They don't predict which startup will win.
-- The deck checker's score comes from invented startups written by the same author. Test it on real decks before you trust it.
+- The deck checker has been scored on invented startups only. Test it on real decks before you trust it. Without an AI model, it caught 84% to 88% of the false claims in the last test, which another AI wrote and which was opened only after the checker was locked, and it flagged no true claim. That test covers five of the eight kinds of claim. Slides that are only pictures score lower, about 72%, as text recognition can misread them. Small fixes were made after that test, so its wording now counts as practice. Run `python tests/hidden.py hidden3.json` to repeat it, and `python tools/train_reader.py` to train the reader again.
 - Decks that are all images can't be read yet. The report says which pages were skipped.
 - Founder checks cover public work history only. Do them with the founder's knowledge. Reports are deleted after 180 days.
 - Uploaded files are stored in the database without extra encryption. India's data protection rules apply to founders' personal data.
