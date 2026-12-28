@@ -17,8 +17,9 @@ EXAM = EXAM if "rest" in EXAM else {"claims": EXAM["claims"], "rest": {"records"
 MARKS = dict(revenue={"m", "fy"}, growth={"p"}, customers={"n"}, founder_shareholding={"p"}, no_debt=set(), no_litigation=set(), incorporated={"y"}, funding_raised={"m"})
 CELLS = {"rev_now", "rev_before", "loan", "founders", "others", "customers", "cases", "raised", "year"}
 marks = lambda t: re.findall(r"\{(\w+)\}", t)
-EXAM["claims"]["revenue"] = [t if "{fy}" in t else "{fy}: " + t for t in EXAM["claims"]["revenue"]]
-NAMED = re.compile(r"XYZ Solutions(?: Ltd)?|(?<=Company: ).+|(?<=Startup: ).+|(?<=Entity: ).+|(?<=Enterprise: ).+|Healthify Labs Ltd")
+MARKS = {k: v for k, v in MARKS.items() if any(EXAM["claims"].get(k, []))}  # a kind the writer left empty isn't tested
+EXAM["claims"]["revenue"] = [t if "{fy}" in t else "{fy}: " + t for t in EXAM["claims"].get("revenue", [])]
+NAMED = re.compile(r"XYZ Solutions(?: Ltd)?|(?<=Company: ).+|(?<=Startup: ).+|(?<=Entity: ).+|(?<=Enterprise: ).+|Healthify Labs Ltd|GreenLeaf Agro Ltd|GreenTech Innovations Pvt Ltd")
 SAY = {k: [t for t in EXAM["claims"][k] if set(marks(t)) == need and len(marks(t)) == len(need)] for k, need in MARKS.items()}
 PAPERS = [t if isinstance(t, str) else "\n".join(map(str, t)) for t in EXAM["rest"]["records"]]
 PAPERS = [re.sub(r" \(it may be [\d.]+\)", "", t) for t in PAPERS if set(marks(t)) == CELLS]
@@ -35,6 +36,8 @@ def startup(r, i):
     lies = {k for k in t if r.random() < .4}
     said, lines = {}, []
     for k, v in t.items():
+        if k not in SAY:
+            continue
         x = v
         if k in lies and v is not True:
             x = v + r.choice([-2, -1, 1, 2]) if k == "incorporated" else min(97, v + r.randint(6, 14)) if k == "founder_shareholding" else v * r.uniform(1.3, 2.6) + (8 if k in ("growth", "customers") else 0)
@@ -66,7 +69,7 @@ def main(n=120):
                 if c not in mine and c["status"] == "contradicted":
                     noise += 1; bad.add((c["metric"], c["quote"]))
             noise_n += len(others)
-            for k in t:
+            for k in SAY:
                 got = [c["status"] for c in mine if c["metric"] == k]
                 s = "contradicted" if "contradicted" in got else got[0] if got else "not noticed"
                 if k in lies:
