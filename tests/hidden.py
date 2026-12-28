@@ -4,7 +4,7 @@ checker opened it only after the build was locked. It counts once: after a chang
     python tests/hidden.py [hidden2.json] [--ai]
 
 Decided before the first run, without changing the checker: {p} gets a % sign where the writer left it out, "FY {fy}" gets
-only the year, and the words "(it may be 0)", which the writer copied from its instructions, are taken out of the papers.
+only the year, a revenue line with no year gets "FY26: " in front, the papers get the startup's name, and the words "(it may be 0)", which the writer copied from its instructions, are taken out of the papers.
 """
 import json, random, re, sys
 from pathlib import Path
@@ -17,6 +17,8 @@ EXAM = EXAM if "rest" in EXAM else {"claims": EXAM["claims"], "rest": {"records"
 MARKS = dict(revenue={"m", "fy"}, growth={"p"}, customers={"n"}, founder_shareholding={"p"}, no_debt=set(), no_litigation=set(), incorporated={"y"}, funding_raised={"m"})
 CELLS = {"rev_now", "rev_before", "loan", "founders", "others", "customers", "cases", "raised", "year"}
 marks = lambda t: re.findall(r"\{(\w+)\}", t)
+EXAM["claims"]["revenue"] = [t if "{fy}" in t else "{fy}: " + t for t in EXAM["claims"]["revenue"]]
+NAMED = re.compile(r"XYZ Solutions(?: Ltd)?|(?<=Company: ).+|(?<=Startup: ).+|(?<=Entity: ).+|(?<=Enterprise: ).+|Healthify Labs Ltd")
 SAY = {k: [t for t in EXAM["claims"][k] if set(marks(t)) == need and len(marks(t)) == len(need)] for k, need in MARKS.items()}
 PAPERS = [t if isinstance(t, str) else "\n".join(map(str, t)) for t in EXAM["rest"]["records"]]
 PAPERS = [re.sub(r" \(it may be [\d.]+\)", "", t) for t in PAPERS if set(marks(t)) == CELLS]
@@ -43,7 +45,8 @@ def startup(r, i):
     loan = r.uniform(8e5, 3e7) if "no_debt" in lies else 0
     cells = dict(rev_now=f"{r1/1e5:,.2f}", rev_before=f"{r0/1e5:,.2f}", loan=f"{loan/1e5:,.2f}", founders=t["founder_shareholding"], others=100 - t["founder_shareholding"], customers=t["customers"],
                  cases=r.randint(1, 3) if "no_litigation" in lies else 0, raised=f"{t['funding_raised']/1e5:,.2f}", year=t["incorporated"])
-    paper = re.sub(r"\{(\w+)\}", lambda m: str(cells[m[1]]), PAPERS[i % len(PAPERS)]).replace("XYZ Solutions", f"Fresh {i} Private Limited")
+    paper = re.sub(r"\{(\w+)\}", lambda m: str(cells[m[1]]), PAPERS[i % len(PAPERS)])
+    paper = NAMED.sub(f"Fresh {i} Private Limited", paper)
     usual = (f"Name of the company: Fresh {i} Private Limited\nAll amounts in ₹ lakhs\nParticulars  Note No.  31 March 2026  31 March 2025\nRevenue from operations  14  {r1/1e5:.2f}  {r0/1e5:.2f}\nShort-term borrowings  8  {loan/1e5:.2f}  0.00\n"
              f"Founders' shareholding: {cells['founders']}%\nActive customers: {cells['customers']}\nPending court cases: {cells['cases']}\nAmount raised by share allotment: ₹{t['funding_raised']/1e5:.2f} lakh\nDate of incorporation: 14 June {cells['year']}")
     return t, lies, said, lines, others, {"usual": usual, "new": paper}
