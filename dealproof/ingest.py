@@ -22,31 +22,107 @@ class Unreadable(ValueError):
     pass
 
 
-def _cells(page):
-    """A slide often has big numbers side by side with labels under them. Reads such blocks column by column."""
+_AMOUNT = r"\(?[-+]?\s*(?:Rs\.?|INR|USD|₹|\$|€|£)?\s*\d[\d,.]*\s*(?:%|x|crores?|cr|lakhs?|lacs?|million|mn|bn|[lkm])?\+?\)?"
+_CELL = re.compile(rf"\W*(?:{_AMOUNT}|[-\u2013]|nil|n/?a)\W*", re.I)
+_GOES_ON = re.compile(r"(?:Rs\b|INR\b|FY\s?'?\d|Cr\b|crore|lakh|[\u20b9$\u20ac\u00a3(]?\s?\d)", re.I)
+
+
+def _parts(page):
+    """The pieces of text on a page, each as [left, right, top, bottom, size, text]. A wide gap starts a new piece."""
     rows = []
     for line in page.extract_text_lines(return_chars=True) or []:
+        spaced = any(ch["text"].isspace() for ch in line["chars"])  # when real spaces are there, gaps are only a wide letter setting
         parts, last = [], None
         for ch in line["chars"]:
-            if last is None or ch["x0"] - last["x1"] > 1.6 * max(ch["size"], 6):
-                parts.append([ch["x0"], ch["x1"], ""])
-            elif ch["x0"] - last["x1"] > 0.15 * ch["size"] and not parts[-1][2].endswith(" "):
-                parts[-1][2] += " "
-            parts[-1][1], parts[-1][2], last = ch["x1"], parts[-1][2] + ch["text"], ch
-        rows.append([p for p in parts if p[2].strip()])
-    out, i = [], 0
+            if last is not None and ch["x0"] == last["x0"] and ch["x1"] == last["x1"] and ch["text"] == last["text"]:
+                continue  # one sign for two letters, such as fi or ti, is listed once for each letter
+            size = max(ch["size"], 6)
+            if last is None or ch["x0"] - last["x1"] > 1.6 * size:
+                parts.append([ch["x0"], ch["x1"], ch["top"], ch["bottom"], ch["size"], ""])
+            elif not spaced and ch["x0"] - last["x1"] > 0.15 * ch["size"] and not parts[-1][5].endswith(" "):
+                parts[-1][5] += " "
+            piece = parts[-1]
+            piece[1], piece[2], piece[3], piece[4], piece[5], last = ch["x1"], min(piece[2], ch["top"]), max(piece[3], ch["bottom"]), max(piece[4], ch["size"]), piece[5] + ch["text"], ch
+        rows.append([p for p in parts if p[5].strip()])
+    return [r for r in rows if r]
+
+
+def _table(rows, i):
+    """How many rows from i on make a table: the same columns, a label first and figures after it."""
+    n = 1
+    while len(rows[i]) > 1 and i + n < len(rows) and len(rows[i + n]) == len(rows[i]) and all(a[0] < b[1] and b[0] < a[1] for a, b in zip(rows[i], rows[i + n])):
+        n += 1
+    body = rows[i + 1:i + n]
+    labels = sum(bool(re.search(r"[A-Za-z]{3}", re.sub(r"lakhs?|crores?|million", "", r[0][5], flags=re.I))) and not _CELL.fullmatch(r[0][5]) for r in body)
+    cells = [bool(_CELL.fullmatch(c[5])) for r in body for c in r[1:]]
+    prose = any(re.match(r"[a-z]", r[0][5].strip()) for r in body) or sum(len(c[5].split()) > 2 and not re.search(r"\b20\d\d\b", c[5]) for c in rows[i][1:]) * 2 > len(rows[i]) - 1  # sentences side by side
+    return n if body and labels == len(body) and sum(cells) * 2 >= len(cells) and not prose else 0
+
+
+def _blocks(parts):
+    """Pieces that stand under each other, such as the lines of a card or a paragraph."""
+    def under(a, b):
+        over = min(a[1], b[1]) - max(a[0], b[0])
+        return b[2] > a[2] + 0.3 * a[4] and over > 0.3 * min(a[1] - a[0], b[1] - b[0]) and b[2] - a[3] < (1.1 if abs(a[4] - b[4]) < 0.25 * b[4] else 1.8) * max(a[4], b[4])  # a label may stand further from its big number
+    below = {i: [j for j, b in enumerate(parts) if under(a, b)] for i, a in enumerate(parts)}
+    # only the nearest one under it, and only when neither of them stands over or under two side by side
+    near = {i: [j for j in js if not any(j in below[k] for k in js)] for i, js in below.items()}
+    above = {}
+    for i, js in near.items():
+        for j in js:
+            above.setdefault(j, []).append(i)
+    follows = {i: js[0] for i, js in near.items() if len(js) == 1 and len(above[js[0]]) == 1}
+    starts = sorted(set(range(len(parts))) - set(follows.values()), key=lambda i: (round(parts[i][2] / 12), parts[i][0]))
+    out = []
+    for i in starts:
+        chain = [i]
+        while chain[-1] in follows:
+            chain.append(follows[chain[-1]])
+        out.append([parts[k] for k in chain])
+    return out
+
+
+def _joined(block, same=0.08):
+    """The lines of a block, with a sentence that runs over several lines put back together."""
+    wide, out = max(p[1] - p[0] for p in block), []
+    for p in block:
+        text, prev = p[5].strip(), out[-1] if out else None
+        if prev and abs(prev[4] - p[4]) <= same * p[4] and p[2] - prev[3] < 0.8 * max(p[4], prev[4]) and not re.search(r"(?<!\bRs)(?<!\brs)[.!?:;]$", prev[5]):
+            letters = max(len(text), 1)
+            first = len(text.split()[0]) * (p[1] - p[0]) / letters
+            full = prev[1] - prev[0] + first > 0.93 * wide  # the next word had no room on that line
+            if re.match(r"[a-z(&]", text) or (_GOES_ON.match(text) and full) or re.search(r"\b(?:of|in|the|for|at|to|by|and|a|from|with|is|our|than|over|on|stands?|Rs\.?|INR|FY)$|[,\u20b9&=-]$", prev[5]):
+                out[-1] = [p[0], p[1], p[2], p[3], p[4], prev[5] + " " + text]
+                continue
+        elif prev and abs(prev[4] - p[4]) <= same * p[4] and prev[5].endswith(":") and p[2] - prev[3] < 0.8 * max(p[4], prev[4]) and _GOES_ON.match(text):
+            out[-1] = [p[0], p[1], p[2], p[3], p[4], prev[5] + " " + text]  # "Customers:" with the number under it
+            continue
+        out.append([*p[:5], text])
+    return [p[5] for p in out]
+
+
+def _laid_out(rows, same=0.08):
+    """The text of a slide in the order a person reads it: tables row by row, cards and columns one after the other."""
+    out, loose, i = [], [], 0
     while i < len(rows):
-        block = [rows[i]]
-        while len(rows[i]) > 1 and i + len(block) < len(rows) and len(rows[i + len(block)]) == len(rows[i]) and \
-                all(a[0] < b[1] and b[0] < a[1] for a, b in zip(rows[i], rows[i + len(block)])):
-            block.append(rows[i + len(block)])
-        table = len(block) > 1 and re.search(r"[A-Za-z]{3}", block[0][0][2]) and sum(bool(re.match(r"\W*(?:Rs\.?|INR|₹|\$)?\s*\d", c[2].strip())) for r in block[1:] for c in r[1:]) >= len(block) - 1
-        if len(block) > 1 and not table:
-            out += [r[k][2].strip() for k in range(len(block[0])) for r in block]
+        n = _table(rows, i)
+        if n:
+            loose.append(["  ".join(c[5].strip() for c in r) for r in rows[i:i + n]])
+            i += n
         else:
-            out += ["  ".join(c[2].strip() for c in r) for r in block]
-        i += len(block)
+            loose += [[p] for p in rows[i]]
+            i += 1
+    parts = [x[0] for x in loose if isinstance(x[0], list)]
+    for block in _blocks(parts):
+        out += _joined(block, same)
+    for x in loose:
+        if isinstance(x[0], str):
+            out += x
     return "\n".join(out)
+
+
+def _cells(page):
+    return _laid_out(_parts(page))
 
 
 def _seen(image):
@@ -59,11 +135,39 @@ def _seen(image):
     file = io.BytesIO()
     image.convert("RGB").save(file, "PNG")
     try:
-        got = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11"], input=file.getvalue(), capture_output=True, timeout=40)
+        got = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11", "tsv"], input=file.getvalue(), capture_output=True, timeout=40)
     except subprocess.TimeoutExpired:
         return ""
-    lines = [x for x in got.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
-    return "\n".join(re.sub(r"(?<![\w.])[%~»](?=\s?\d)", "₹", x) for x in lines)  # the rupee sign is often read as a percent sign, which never stands before a number
+    words = []
+    for line in got.stdout.decode("utf-8", "replace").splitlines()[1:]:
+        cell = line.split("\t")
+        if len(cell) == 12 and cell[11].strip() and float(cell[10]) > 20:
+            x, y, w, h = map(int, cell[6:10])
+            words.append((tuple(cell[2:5]), x, x + w, y, y + h, cell[11].strip()))
+    lines = {}
+    for key, *word in words:
+        lines.setdefault(key, []).append(word)
+    rows = []
+    for line in lines.values():  # a line's height is the middle one of its words, as one letter can be tall
+        tall = sorted(w[3] - w[2] for w in line)[len(line) // 2]
+        pieces = []
+        for x0, x1, y0, y1, text in sorted(line):
+            if pieces and x0 - pieces[-1][1] < 1.6 * max(tall, 6):
+                p = pieces[-1]
+                p[1], p[2], p[3], p[5] = x1, min(p[2], y0), max(p[3], y1), p[5] + " " + text
+            else:
+                pieces.append([x0, x1, y0, y1, tall, text])
+        rows += pieces
+    rows.sort(key=lambda p: (p[2] + p[3]) / 2)
+    level = []
+    for p in rows:  # pieces at the same height are one row
+        if level and abs((level[-1][0][2] + level[-1][0][3]) - (p[2] + p[3])) < 0.8 * min(level[-1][0][4], p[4]):
+            level[-1].append(p)
+        else:
+            level.append([p])
+    text = _laid_out([sorted(r) for r in level], 0.45)
+    text = re.sub(r"(\d\s*(?:Cr|crores?|lakhs?|lacs?|million))(in|of|from|for|to|as)\b", r"\1 \2", text)
+    return re.sub(r"(?<![\w.])[%~»](?=\s?\d)", "₹", text)  # the rupee sign is often read as a percent sign, which never stands before a number
 
 
 def _pdf(data, deck=False):

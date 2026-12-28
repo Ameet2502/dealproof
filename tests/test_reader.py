@@ -72,3 +72,33 @@ Trade receivables 88.20. Employees: 45"""
 def test_a_loan_is_never_taken_for_a_note_number():
     text = "(Rs in lakhs)\nSales  31 March 2026  31 March 2025\nTurnover  400.00  200.00\nBalance sheet as at 31 March 2026\nUnsecured loans from banks  8.40  0.00"
     assert verify.Records(extract.facts_by_rules([Page(file="a", number=1, role="document", text=text)], india)).latest("borrowings").value == 8.4e5
+
+
+def slide(draw):
+    import io
+    from reportlab.pdfgen import canvas
+    out = io.BytesIO()
+    page = canvas.Canvas(out, pagesize=(960, 540))
+    draw(page)
+    page.showPage(), page.save()
+    from dealproof import ingest
+    return ingest.read("deck.pdf", out.getvalue(), "deck", "founder")[0][0].text
+
+
+def test_cards_are_read_one_by_one_and_wrapped_lines_are_joined():
+    def draw(c):
+        for x, lines in ((150, ["Funding to date", "amounts to Rs.", "291.4 lakhs"]), (400, ["We became a", "company in", "2017"]), (650, ["Our founders", "hold 61% of", "total shares"])):
+            c.setFont("Helvetica-Bold", 18)
+            for i, line in enumerate(lines):
+                c.drawCentredString(x, 340 - 23 * i, line)
+    text = slide(draw)
+    assert "Funding to date amounts to Rs. 291.4 lakhs" in text and "We became a company in 2017" in text and "Our founders hold 61% of total shares" in text
+
+
+def test_a_table_on_a_slide_stays_a_table():
+    def draw(c):
+        c.setFont("Helvetica", 16)
+        for i, row in enumerate((("Particulars", "FY25", "FY26"), ("Revenue", "Rs 2.0 Cr", "Rs 4.1 Cr"), ("Gross margin", "31%", "38%"))):
+            for x, cell in zip((80, 380, 640), row):
+                c.drawString(x, 340 - 30 * i, cell)
+    assert "Revenue  Rs 2.0 Cr  Rs 4.1 Cr" in slide(draw)

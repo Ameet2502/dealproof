@@ -218,6 +218,8 @@ def check(claim, rec, claims, pack):
         if not actual:
             return done(NOT_PROVEN, pack.ASK["funding_raised"])
         ok = v <= actual.value * (1 + TOLERANCE)
+        if not ok and claim.picture and _sign_misread(v, actual.value):
+            return done(NOT_PROVEN, f"Read from a picture as {show(v)}. Without its first digit it matches the share records ({show(actual.value)}), so the ₹ sign was probably read as a digit. Check the slide.", actual)
         note = "" if ok else " Part of it may be debt, grants or money not yet received."
         return done(_status(ok, actual), f"Share records show {show(actual.value)} received." + note, actual)
 
