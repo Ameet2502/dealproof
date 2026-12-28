@@ -167,6 +167,8 @@ def _seen(image):
             level.append([p])
     text = _laid_out([sorted(r) for r in level], 0.45)
     text = re.sub(r"(\d\s*(?:Cr|crores?|lakhs?|lacs?|million))(in|of|from|for|to|as)\b", r"\1 \2", text)
+    # a rupee sign can be lost before "3.4 million". People and things are named after the number, money isn't
+    text = re.sub(r"(?<![\w.,₹$€£])(\d[\d.,]*\s*(?:million|mn))\b(?!\s+(?:\w+\s+)?(?:users?|customers?|people|downloads|orders|farmers|households|students|visitors|followers|homes|patients|tonnes|kg|units|trees|views|members))", r"₹\1", text, flags=re.I)
     return re.sub(r"(?<![\w.])[%~»](?=\s?\d)", "₹", text)  # the rupee sign is often read as a percent sign, which never stands before a number
 
 

@@ -102,3 +102,10 @@ def test_a_table_on_a_slide_stays_a_table():
             for x, cell in zip((80, 380, 640), row):
                 c.drawString(x, 340 - 30 * i, cell)
     assert "Revenue  Rs 2.0 Cr  Rs 4.1 Cr" in slide(draw)
+
+
+def test_a_comment_after_the_fact_changes_nothing():
+    assert found("Funding received: ₹2.4 Cr – the runway just extended.")["funding_raised"] == 2.4e7
+    assert found("A solid 40% jump from the prior year, thanks to the team.")["growth"] == 40
+    assert "growth" not in found("Our carbon footprint lowered by 15% YoY.")
+    assert not set(found("Another startup has 2,450 paying users.")) & set(extract._NEEDS)

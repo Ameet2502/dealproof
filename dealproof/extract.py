@@ -141,7 +141,10 @@ def read_units(text, pack):
     for i, line in enumerate(lines):
         born = _YEAR.fullmatch(line)  # "2019" over "Year of incorporation"
         if not _bare(line, pack) and not born:
-            continue
+            short = _main(line)  # "2020 - a milestone"
+            if short == line or not (_bare(short, pack) or _YEAR.fullmatch(short)):
+                continue
+            line, born = short, _YEAR.fullmatch(short)
         for j in (i + 1, i - 1):  # the label is usually under the number
             if 0 <= j < len(lines) and j not in used and ((_ANY.search(f"{line} {lines[j]}") and not born) or claim_by_reader(f"{line} {lines[j]}", None, pack)) and not _bare(lines[j], pack) and not re.search(r"\d", _YEAR.sub("", pack.PERIOD.sub("", lines[j]))):
                 out.append((i, f"{line} {lines[j]}", None))
@@ -195,7 +198,7 @@ _NEEDS = {  # kind: (one of these words must be there, none of these may be)
                _PART + r"|\b(?:users?|downloads|traffic|orders?|team|headcount|installs|sign.?ups?|visitors|footfall|followers|website|listings|volume|production|capacity|costs?|expenses?|prices?|churn|burn|CAC|margins?|discount|retention|engagement|exports|wastage|returns|errors|time|equity|stake|shares?|farmers|sellers|merchants|stores|customers?|clients|profits?|efficiency|accuracy|conversion|(?:down|fell|dropped|cut|reduced|less|lower|fewer|cheaper|faster))\b"),
     "customers": (r"\b(?:customers?|clients?|pay\w*|paid|subscri\w+|accounts?|serv\w+|bill\w*|invoic\w+|contracts?|licen[cs]es|memberships?|members|trust\w*|used by|use us|chosen|relied|loved|buy|bought|signed|onboard\w*|on board|acquired|converted|won|landed|enrolled|added|running (?:in|at)|installed|deployed|in use|on our (?:platform|list|books|roster)|logos|with us|work with|cater|supply|support|(?:schools|hospitals|companies|businesses|firms|stores|shops|merchants|brands|clinics|restaurants|retailers|enterprises|SMEs|MSMEs|kiranas|farmers|households|families|banks|teams|organisations|offices|factories|hotels) (?:on|use|run|are|live|rely|depend))\b",
                   r"\b(?:free|cities|towns|states|countries|employees|staff|people on|engineers|partners|vendors|suppliers|distributors|patents|awards|downloads|registered users|visitors|followers|in india|in the country|need|could|should|face|lack|cannot|out of|in \d[\d,]* (?:customers|clients)|per ?cent|come back|recommend|lost|charge|before|shown|demo|renew|save|hours|years|per (?:day|month)|orders|deliveries|transactions|units|loans|cases|documents|students trained|interested|interest|discussion|unpaid|surveyed|asked|spoke|tested)\b"),
-    "founder_shareholding": (r"\b(?:founders?'?|co-?founders?|founding|promoters?'?|both of us|(?:two|three) of us|we (?:two|three|both|jointly|together|still|collectively|own|hold|control|retain|keep))\b",
+    "founder_shareholding": (r"\b(?:founders?'?|co-?founders?|founding|promoters?'?|(?:our |the )(?:leadership|leadership team|original team)|both of us|(?:two|three) of us|we (?:two|three|both|jointly|together|still|collectively|own|hold|control|retain|keep))\b",
                              r"\b(?:years?|time|experience|IIT|pledge\w*|grew|growth|sales|revenue|margin|discount|women|fail|say|raising|offer\w*|dilut(?:e|ing)|market|salary|commission|of startups|market share)\b"),
     "no_debt": (r"\b(?:debts?|debtless|liabilities|(?:entirely|all|fully|wholly|100%|purely|only) equity|loans?|borrow\w*|leverage|unlevered|unleveraged|owe[sd]?|lenders?|EMIs?|creditors?|overdrafts?|cash credit|bank dues|dues|credit (?:line|from)|bank (?:money|finance|credit|to repay)|(?:money|funds|finance|rupee|paisa|anything|dues) (?:from|to|owed to) (?:any |a |the )?(?:banks?|lenders?|NBFCs?|financial institutions?))\b",
                 r"\b(?:collateral|paperwork|disburs\w+|for (?:farmers|students|MSMEs|kirana\w*|women|small|shops|borrowers|gig|traders|truckers|customers)|approv\w+|reject\w*|instant|interest.free|zero.interest|no.cost|farmers|borrowers|gig workers|students|small shops|kiranas|families|competitors|startups|help|helps|recover\w*|collection|platform|software|cannot|access|gold loans|hidden|branch|bad debts?|technical debt|tech debt|overdue|customers|guarantors?|credit score)\b"),
@@ -209,7 +212,7 @@ _NEEDS = {  # kind: (one of these words must be there, none of these may be)
 _NEEDS = {k: (re.compile(a, re.I), re.compile(b, re.I)) for k, (a, b) in _NEEDS.items()}
 _OTHER_TOPIC = re.compile(_OTHER_TOPIC, re.I)
 _BESIDE = {  # a rule's word is there, but the figure is about something else
-    "growth": re.compile(r"^(?!.*\b(?:sales|revenues?|turnover|top.?line|income|billings?|business)\b).*\b(?:users|downloads|traffic|orders|headcount|team size|app installs|sign.?ups|visitors|footfall|followers|listings|order volume|enquiries|production|costs?|expenses|prices?|churn|burn|CAC|wastage|engagement|website visits|category|sector|industry|market|segment|economy|demand)\b", re.I),
+    "growth": re.compile(r"\b(?:lowered|reduced|shrank|trimmed)\b|^(?!.*\b(?:sales|revenues?|turnover|top.?line|income|billings?|business)\b).*\b(?:users|downloads|traffic|orders|headcount|team size|app installs|sign.?ups|visitors|footfall|followers|listings|order volume|enquiries|production|costs?|expenses|prices?|churn|burn|CAC|wastage|engagement|website visits|footprint|emissions|runway|waste|time|turnaround|category|sector|industry|market|segment|economy|demand)\b", re.I),
     "customers": re.compile(r"\b(?:survey\w*|interview\w*|spoke to|talked to|polled|out of \d|will (?:have|reach|add)|plan to|aim(?:ing)?|targeting|going to|waitlist|for free|on (?:a )?(?:free )?trial|have shown|signed up for (?:a )?demo|could|asked \d|before building|\d[\d,]* in \d|repeat customers|per customer)\b|%\s+(?:of|repeat)|per ?cent (?:of|repeat)", re.I),
     "funding_raised": re.compile(r"\b(?:last|previous|earlier|first) (?:startup|company|venture)\b", re.I),
     "incorporated": re.compile(r"\b(?:GST|trademark|patent|DPIIT|MSME|udyam|ISO|policy|scheme|act (?:was|came)|rule|regulation|mission|competitor|rival|incumbent)\b", re.I),
@@ -238,8 +241,19 @@ def _single(unit, line, pack):
     return (float(found[0].replace(",", "")), None) if len(found) == 1 else (None, None)
 
 
+def _main(line):
+    """The part of a slide line that states the fact, without the comment after a dash: "Funding received: 2 Cr - onwards!"."""
+    head = re.split(r"\s+[\u2013\u2014-]+\s+|,\s+(?=(?:thanks|no hype|and (?:we|the)|so|now|pure|which|while)\b)", line, maxsplit=1)[0].strip()
+    return head if len(head) > 3 and head != line and (re.search(r"\d", head) or (_NOT.search(head) and not re.search(r"\d", line))) else line
+
+
 def claim_by_reader(line, column, pack):
-    """The claim a line makes in words that no rule lists: the small reader names the kind, and code must agree."""
+    """The claim a line makes in words that no rule lists. The part before a comment is tried first."""
+    return next((c for part in dict.fromkeys((_main(line), line)) if (c := _claim_in(part, column, pack))), None)
+
+
+def _claim_in(line, column, pack):
+    """The small reader names the kind, and code must agree."""
     if len(line) > 220 or not (re.search(r"\d", line) or _NOT.search(line)):
         return None
     for sure, metric in reader.kinds(line):
@@ -248,7 +262,7 @@ def claim_by_reader(line, column, pack):
         if metric == "other":
             continue  # it may still be the next kind, when the words that must be there are
         must, mustnt = _NEEDS[metric]
-        if not must.search(line) or mustnt.search(line) or (metric not in ("no_debt", "no_litigation") and _OTHER_TOPIC.search(re.sub(r"\bmarket\b(?! (?:size|share|opportunity|is|was|will|grew|grows))", "", line, flags=re.I) if _US.search(line) else line)):
+        if not must.search(line) or mustnt.search(line) or (metric in _BESIDE and _BESIDE[metric].search(line)) or (metric not in ("no_debt", "no_litigation") and _OTHER_TOPIC.search(re.sub(r"\bmarket\b(?! (?:size|share|opportunity|is|was|will|grew|grows))", "", line, flags=re.I) if _US.search(line) else line)):
             continue
         unit = METRICS[metric][0]
         if unit == "bool" and (not _NOT.search(line) or pack.find_money(line) or re.search(r"[1-9]", _YEAR.sub("", line).replace("100%", ""))):
@@ -273,7 +287,8 @@ def claims_by_rules(pages, pack):
                 hit = re.search(words, line, re.I)
                 if not hit or (metric in _BESIDE and _BESIDE[metric].search(line)):
                     continue
-                topic = topic or metric not in _NEEDS
+                # the word alone isn't enough: "the runway just got longer" says nothing about months
+                topic = topic or (metric not in _NEEDS and (unit in ("bool", "text") or read_value(unit, line, pack)[0] is not None))
                 if metric == "revenue" and re.search(METRICS["arr"][1] + "|" + METRICS["mrr"][1], line, re.I):
                     continue
                 if metric == "no_debt" or unit == "bool":
