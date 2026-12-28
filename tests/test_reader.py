@@ -1,0 +1,54 @@
+"""The small offline reader, and the wider record reader."""
+from dealproof import extract, reader, verify
+from dealproof.packs import india
+from dealproof.schema import Page
+
+
+def found(line):
+    page = Page(file="deck.txt", number=1, text=line)
+    return {c.metric: c.value for c in extract.own_claims(extract.claims_by_rules([page], india), [page], "Zorvo")}
+
+
+def test_it_reads_wording_no_rule_lists():
+    assert found("Our books report ₹4.2 Cr in FY26 from selling to clinics")["revenue"] == 4.2e7
+    assert found("The seed investors have parked ₹3 Cr with us") == {"funding_raised": 3e7}
+    assert found("Nobody has taken us to court") == {"no_litigation": 1}
+    assert found("Not a rupee owed to any bank") == {"no_debt": 1}
+    assert found("The entity came into existence in 2020") == {"incorporated": 2020}
+
+
+def test_look_alikes_are_left_alone():
+    for line in ("Website traffic grew 118% over last year", "No collateral loans for farmers", "We settle disputes for banks", "We surveyed 310 customers", "GST registered in 2019",
+                 "Raising ₹5 Cr for 12% equity", "3 court cases pending", "Loan from bank: ₹40 lakh", "ESOP pool 10%", "Product launched in 2022", "₹20 lakh grant from the government"):
+        assert not set(found(line)) & set(extract._NEEDS), line
+
+
+def test_a_financial_year_is_never_a_number_of_customers():
+    assert "customers" not in found("Customers paid us ₹85 lakh in FY 2024-25")
+
+
+def test_growth_named_by_its_starting_year():
+    facts = [f for f in extract.facts_by_rules([Page(file="a", number=1, role="document", text="(Rs in lakhs)\nParticulars 31 March 2026 31 March 2025\nRevenue from operations 150.00 100.00")], india)]
+    for line, status in (("Revenue jumped 50% compared with FY25", "supported"), ("Revenue climbed 90% in twelve months", "contradicted"), ("Revenue grew 20% in 3 months", "not_proven")):
+        claims = extract.claims_by_rules([Page(file="d", number=1, text=line)], india)
+        growth = next(c for c in claims if c.metric == "growth")
+        assert verify.check(growth, verify.Records(facts), claims, india).status == status, line
+
+
+def test_papers_in_other_layouts():
+    text = """Alpha Foods Pvt Ltd | (Rs in lakhs)
+Head | Year to 31-03-2026 | Year to 31-03-2025
+Gross receipts from customers | 412.50 | 201.25
+Position as at 31 March 2026
+Loans from banks and NBFCs | 35.00
+Litigation: none as on 31 March 2026
+Money received against equity shares | 150.75
+The company was incorporated in 2021."""
+    rec = verify.Records(extract.facts_by_rules([Page(file="a", number=1, role="document", text=text)], india))
+    assert rec.get("revenue", "FY2026").value == 412.5e5 and rec.get("revenue", "FY2025").value == 201.25e5
+    assert rec.latest("borrowings").value == 35e5 and rec.get("court_cases").value == 0 and rec.get("shares_allotted").value == 150.75e5
+
+
+def test_the_weights_match_the_words():
+    labels, bias, _, weights, size = reader.load()
+    assert size == reader.SIZE and len(weights) == size * len(labels) and len(bias) == len(labels)

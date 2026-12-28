@@ -180,13 +180,15 @@ def check(claim, rec, claims, pack):
 
     if m == "growth":
         years = sorted({f.period for f in rec.facts if f.key == "revenue" and f.period})
-        target = claim.period if claim.period in years else (years[-1] if years else None)
+        base = re.search(r"\b(?:compared (?:with|to)|over|versus|vs\.?|than|against|from|on)\s+(?:the (?:year )?)?(?:FY|20\d\d\s*[-\u2013])", claim.quote, re.I)
+        stated = claim.period if not (base and claim.period and len(pack.find_periods(claim.quote)) == 1) else f"FY{int(claim.period[2:]) + 1}"
+        target = stated if stated in years else (years[-1] if years else None)
         prior = f"FY{int(target[2:]) - 1}" if target else None
         now, before = (rec.get("revenue", target), rec.get("revenue", prior)) if target else (None, None)
         if not now or not before or not before.value or before.value <= 0:
             return done(NOT_PROVEN, "Two consecutive years of accounts are needed to check growth.")
         actual = (now.value / before.value - 1) * 100
-        if "month" in claim.quote.lower() or "mom" in claim.quote.lower().split():
+        if "month" in re.sub(r"\b(?:12|twelve)[ -]months?\b", "", claim.quote.lower()) or "mom" in claim.quote.lower().split():
             return done(NOT_PROVEN, pack.ASK["growth_month"])
         ok = abs(v - actual) <= max(5, abs(actual) * 0.1)
         return done(_status(ok, now), f"The accounts show {actual:.0f}% growth from {prior} to {target}.", now, before)

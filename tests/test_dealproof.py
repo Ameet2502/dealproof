@@ -86,8 +86,8 @@ def test_ai_cannot_invent_quotes_or_numbers():
 
 
 def test_ai_finds_wording_the_rules_miss():
-    text = "Sample Co makes software\nOur backers wired ₹9 Cr"
-    model = fake({"pitch decks": {"claims": [{"metric": "funding_raised", "quote": "Our backers wired ₹9 Cr", "value_text": "₹9 Cr", "file": "deck.txt", "page": 1}]}})
+    text = "Sample Co makes software\n₹9 Cr landed from Sand Hill Road"
+    model = fake({"pitch decks": {"claims": [{"metric": "funding_raised", "quote": "₹9 Cr landed from Sand Hill Road", "value_text": "₹9 Cr", "file": "deck.txt", "page": 1}]}})
     assert not pipeline.run("X", [deck(text)] + DOCS)["claims"]
     assert status(pipeline.run("X", [deck(text)] + DOCS, llm=model), "funding_raised") == "contradicted"
 
