@@ -52,3 +52,23 @@ The company was incorporated in 2021."""
 def test_the_weights_match_the_words():
     labels, bias, _, weights, size = reader.load()
     assert size == reader.SIZE and len(weights) == size * len(labels) and len(bias) == len(labels)
+
+
+def test_papers_written_as_sentences_and_answers():
+    text = """CERTIFICATE. All amounts are in Rs lakhs.
+2. Sales for the year ended 31 March 2026 were 412.50, compared with 201.25 for the year ended 31 March 2025.
+3. As per the billing register, 318 customers were paying for the service in March 2026.
+Q. How much do you owe lenders today?
+A. 35.00
+There are two cases pending against the company.
+The two founders own 64% between them; others own 36%.
+Trade receivables 88.20. Employees: 45"""
+    rec = verify.Records(extract.facts_by_rules([Page(file="a", number=1, role="document", text=text)], india))
+    assert rec.get("revenue", "FY2026").value == 412.5e5 and rec.get("revenue", "FY2025").value == 201.25e5
+    assert rec.latest("borrowings").value == 35e5 and rec.get("active_customers").value == 318
+    assert rec.get("court_cases").value == 2 and rec.get("founder_shareholding").value == 64
+
+
+def test_a_loan_is_never_taken_for_a_note_number():
+    text = "(Rs in lakhs)\nSales  31 March 2026  31 March 2025\nTurnover  400.00  200.00\nBalance sheet as at 31 March 2026\nUnsecured loans from banks  8.40  0.00"
+    assert verify.Records(extract.facts_by_rules([Page(file="a", number=1, role="document", text=text)], india)).latest("borrowings").value == 8.4e5
