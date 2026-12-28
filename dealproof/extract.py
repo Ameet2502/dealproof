@@ -585,6 +585,8 @@ def facts_by_rules(pages, pack):
             years = list(dict.fromkeys(p for p, _ in pack.find_periods(line)))
             label = _MARK.sub("", line)
             hit = next(((rank, k, m) for rank, (k, w) in enumerate(ROWS) if (m := re.match(w, label, re.I))), None)
+            if hit and len(years) > 1 and not re.search(r"\d", pack.PERIOD.sub("", _DATES.sub("", line))):
+                hit = None  # "Sales | 31 March 2026 | 31 March 2025" is a heading: its figures are dates
             if len(years) == 1 and len(columns) < 2:  # the row says its own year
                 alone = _without_year(label, pack)
                 own = next(((k, m) for k, w in ROWS if (m := re.match(w, alone, re.I))), None)
