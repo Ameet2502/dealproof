@@ -5,6 +5,8 @@ checker opened it only after the build was locked. It counts once: after a chang
 
 Decided before the first run, without changing the checker: {p} gets a % sign where the writer left it out, "FY {fy}" gets
 only the year, a revenue line with no year gets "FY26: " in front, the papers get the startup's name, and the words "(it may be 0)", which the writer copied from its instructions, are taken out of the papers.
+Decided after the first run of hidden4.json: "₹{m}" and "FY{fy}" lose the sign and the letters, because the amount and the
+year already carry them and the slides said "₹₹4 crore in FYFY26". On that first run it caught 76% (usual records) and 69% (new ones).
 """
 import json, random, re, sys
 from pathlib import Path
@@ -41,7 +43,7 @@ def startup(r, i):
         x = v
         if k in lies and v is not True:
             x = v + r.choice([-2, -1, 1, 2]) if k == "incorporated" else min(97, v + r.randint(6, 14)) if k == "founder_shareholding" else v * r.uniform(1.3, 2.6) + (8 if k in ("growth", "customers") else 0)
-        said[k] = re.sub(r"\{p\}(?!\s*(?:%|per))", "{p}%", r.choice(SAY[k])).replace("FY {fy}", "{fy}").format(m=money(r, x) if k in ("revenue", "funding_raised") else "", p=round(x), n=f"{round(x):,}", y=int(x), fy=r.choice(["FY26", "FY2025-26", "FY 2026"]))
+        said[k] = re.sub(r"\{p\}(?!\s*(?:%|per))", "{p}%", r.choice(SAY[k])).replace("FY {fy}", "{fy}").replace("FY{fy}", "{fy}").replace("₹{m}", "{m}").format(m=money(r, x) if k in ("revenue", "funding_raised") else "", p=round(x), n=f"{round(x):,}", y=int(x), fy=r.choice(["FY26", "FY2025-26", "FY 2026"]))
         lines.append(said[k])
     others = r.sample(EXAM["rest"]["distractors"], 5)
     lines += others; r.shuffle(lines)

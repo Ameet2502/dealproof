@@ -102,6 +102,11 @@ def _sign_misread(read, actual):
     return False
 
 
+def _no_size(value):
+    """549.12 as a company's sales or money raised: the paper forgot to say lakhs or crores."""
+    return 0 < value < 1e5 and (value < 1000 or value != int(value))
+
+
 def check(claim, rec, claims, pack):
     m, v, cur = claim.metric, claim.value, next((f.currency for f in rec.facts if f.key == "revenue" and f.currency), pack.CURRENCY)
 
@@ -143,6 +148,8 @@ def check(claim, rec, claims, pack):
             return done(_status(True, actual), f"The accounts show {show(actual.value)} for {claim.period}." + note, actual)
         if v and actual.value and any(_close(abs(v / actual.value), x, 0.06) or _close(abs(actual.value / v), x, 0.06) for x in (1e3, 1e5, 1e6, 1e7)):
             return done(NOT_PROVEN, f"The digits match the accounts for {claim.period}, but not the size: {show(v)} against {show(actual.value)}. The accounts are probably in thousands, lakhs or millions and don't say so clearly. Check the unit at the top of the page.", actual)
+        if v and _no_size(actual.value):
+            return done(NOT_PROVEN, f"The accounts show {actual.value:,.2f} for {claim.period} but don't say if that is rupees, lakhs or crores. Ask for the unit.", actual)
         if claim.picture and v and _sign_misread(v, actual.value):
             return done(NOT_PROVEN, f"Read from a picture as {show(v)}. Without its first digit it matches the accounts ({show(actual.value)}), so the ₹ sign was probably read as a digit. Check the slide.", actual)
         reason = f"The deck says {show(v)}. The accounts show {show(actual.value)} for {claim.period}"
@@ -190,6 +197,8 @@ def check(claim, rec, claims, pack):
         actual = (now.value / before.value - 1) * 100
         if "month" in re.sub(r"\b(?:12|twelve)[ -]months?\b", "", claim.quote.lower()) or "mom" in claim.quote.lower().split():
             return done(NOT_PROVEN, pack.ASK["growth_month"])
+        if re.search(r"\bquarter|\bQoQ\b", claim.quote, re.I):
+            return done(NOT_PROVEN, "This is growth in a quarter, and yearly accounts can't show that. Ask for the quarterly sales.")
         ok = abs(v - actual) <= max(5, abs(actual) * 0.1)
         return done(_status(ok, now), f"The accounts show {actual:.0f}% growth from {prior} to {target}.", now, before)
 
@@ -218,6 +227,8 @@ def check(claim, rec, claims, pack):
         if not actual:
             return done(NOT_PROVEN, pack.ASK["funding_raised"])
         ok = v <= actual.value * (1 + TOLERANCE)
+        if not ok and _no_size(actual.value):
+            return done(NOT_PROVEN, f"The record shows {actual.value:,.2f} raised but doesn't say if that is rupees, lakhs or crores. Ask for the unit.", actual)
         if not ok and claim.picture and _sign_misread(v, actual.value):
             return done(NOT_PROVEN, f"Read from a picture as {show(v)}. Without its first digit it matches the share records ({show(actual.value)}), so the ₹ sign was probably read as a digit. Check the slide.", actual)
         note = "" if ok else " Part of it may be debt, grants or money not yet received."

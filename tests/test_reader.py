@@ -109,3 +109,32 @@ def test_a_comment_after_the_fact_changes_nothing():
     assert found("A solid 40% jump from the prior year, thanks to the team.")["growth"] == 40
     assert "growth" not in found("Our carbon footprint lowered by 15% YoY.")
     assert not set(found("Another startup has 2,450 paying users.")) & set(extract._NEEDS)
+
+
+def told(text, deck):
+    record, page = Page(file="r.txt", number=1, role="document", text=text), Page(file="deck.txt", number=1, text=deck)
+    claims = extract.own_claims(extract.claims_by_rules([page], india), [page], "Studio 3")
+    records = verify.Records(extract.facts_by_rules([record], india)) if hasattr(verify, "Records") else None
+    return {c.metric: verify.check(c, records, claims, india).status for c in claims}
+
+
+def test_sales_told_in_a_sentence():
+    text = "Note\nStudio 3 Private Limited delivered 605.00 sales for the year to 31 March 2026, an increase from 460.57.\nAll figures are in Rs lakhs."
+    facts = {f.period: f.value for f in extract.facts_by_rules([Page(file="r", number=1, role="document", text=text)], india) if f.key == "revenue"}
+    assert {k: round(v) for k, v in facts.items()} == {"FY2026": 60500000, "FY2025": 46057000}
+
+
+def test_a_paper_that_forgets_the_unit_accuses_nobody():
+    text = "Report\nSales were 605.00 for the year to 31 March 2026, up from 460.57.\nEquity raised amounts to 549.12."
+    got = told(text, "Capital raised to date equals ₹5.49 crore.\nRevenue of ₹6.05 Cr in FY26")
+    assert got == {"funding_raised": "not_proven", "revenue": "not_proven"}
+
+
+def test_growth_in_a_quarter_is_not_compared_with_years():
+    text = "All figures in Rs lakhs\nSales were 605.00 for the year to 31 March 2026, up from 460.57."
+    assert told(text, "Sales growth: 20% QoQ").get("growth", "not_proven") == "not_proven"
+
+
+def test_a_founders_earlier_company_and_targets_are_left_alone():
+    assert not found("Founder's prior venture raised Rs 500 lakh in seed round.")
+    assert "growth" not in found("Zorvo targets 25% YoY growth in sales for FY2027.")

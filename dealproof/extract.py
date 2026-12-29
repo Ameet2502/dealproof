@@ -39,7 +39,7 @@ _PCT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|per ?cent)")
 _COUNT = re.compile(r"(?<![\d₹$.,])(\d{1,3}(?:,\d{2,3})+|\d+)\s*\+?(?!\s*(?:%|per ?cent|months?|years?|cr\b|crore|lakh|x\b))", re.I)
 _MONTHS = re.compile(r"(\d+(?:\.\d+)?)\s*(?:\+\s*)?months?", re.I)
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b")
-_FUTURE = re.compile(r"\bFY\s*'?(?:20)?\d\d(?:[-/]\d\d)?\s?\(?[EPF]\b|\b20\d\d[EPF]\b|\(?\b(?:est|proj|prov)\.|\b(?:target|projected|projection|forecast|estimate[ds]?|expect(?:ed)?|plan(?:ned)? to|will (?:reach|hit)|aim|by FY|goal|raising|we need|the ask)\b", re.I)
+_FUTURE = re.compile(r"\bFY\s*'?(?:20)?\d\d(?:[-/]\d\d)?\s?\(?[EPF]\b|\b20\d\d[EPF]\b|\(?\b(?:est|proj|prov)\.|\btargets? (?:an? )?(?:of )?[\u20b9$]?\d|\b(?:target|targeting|projected|projection|forecast|estimate[ds]?|expect(?:ed)?|plan(?:ned)? to|will (?:reach|hit)|aim|by FY|goal|raising|we need|the ask)\b", re.I)
 INJECTION = re.compile(
     r"ignore (?:all |any )?(?:the )?(?:previous|prior|above) (?:instructions|prompts)|"
     r"(?:mark|rate|score) (?:this|all|every|the) .{0,40}(?:verified|strong|highest|10/10)|"
@@ -105,7 +105,7 @@ def _bare(line, pack):
 _WORDS_FOR_US = {"nobody", "none", "nothing", "neither", "nor", "one", "everyone", "backers", "shareholders", "vcs", "hnis", "syndicate", "funds", "fund", "family", "friends", "buyers", "families", "households", "hospitals", "clinics", "restaurants", "retailers", "enterprises", "brands", "companies", "businesses", "firms", "shops", "kiranas", "teams", "banks", "institutions", "subscribers", "accounts", "entity", "venture", "firm", "cofounders", "co-founders", "founding", "members", "partners", "topline", "top-line", "top", "line", "income", "billing", "billings", "receipts", "collections", "books", "figures", "numbers", "litigation", "court", "cases", "disputes", "lawsuits", "party", "vendor", "supplier", "employee", "lender", "lenders", "creditors", "debt", "loans", "borrowings", "balance", "sheet", "two", "three", "together", "seed", "angel", "institutional", "marquee", "early", "external", "outside", "capital", "equity", "money", "funding", "round", "shares", "ownership", "majority", "control", "demand", "overall", "yearly", "year", "fiscal", "financial", "operating", "operations", "growth", "incorporation", "registration", "legal", "current", "existing", "live", "since", "from", "as", "after", "post", "to", "till", "so", "today's",
                  "we", "never", "no", "not", "still", "only", "just", "all", "every", "both", "recently", "successfully", "having", "yet", "until", "by", "with", "fy25", "fy26", "our", "us", "the", "team", "founders", "founder", "company", "revenue", "sales", "turnover", "customers", "clients", "total", "today", "currently", "now", "already", "platform", "app", "product", "this", "it", "fy", "in", "arr", "mrr", "gmv", "growth", "startup", "business", "users", "merchants", "stores", "schools", "farmers", "investors", "angels", "people", "group", "promoters", "promoter", "gross", "net", "monthly", "annual", "paying", "active", "last", "since", "over", "more", "also", "cash", "burn", "profit", "and", "pilot", "traction"}
 _OTHERS = re.compile(r"\b(?:an)?other (?:compan(?:y|ies)|startups?|ventures?|firms?|players?|founders?|brands?|businesses|business|platforms?|apps?)\b|\bpeer(?:s|'s|\u2019s)?\b|\bfellow (?:founders?|startups?|entrepreneurs?)\b|\belsewhere\b|\badjacent (?:market|space|sector|segment)"
-                     r"|\b(?:comparable|similar|like-minded) (?:startups?|compan(?:y|ies)|firms?|products?|services?|businesses|platforms?)\b|\b(?:company|startup|firm|brand|player|investor|founder|vendor|fund|grant|client|customer|competitor) (?-i:[A-Z])\b(?![.\w&])|\b(?:competitors?|incumbents?|rivals?|peers?|listed players?|case study|ex-\w+|formerly|previously (?:at|led|built|raised|founded|scaled)|last (?:startup|company|venture)|previous (?:startup|company|venture)|(?:industry|sector|market|TAM|SAM|SOM)(?! (?:place|leader|share|launch|entry|fit))|(?:shops?|stores?|clients?|customers?|merchants?) (?:grew|doubled|tripled|increased) (?:their|its))\b", re.I)
+                     r"|\b(?:comparable|similar|like-minded) (?:startups?|compan(?:y|ies)|firms?|products?|services?|businesses|platforms?)\b|\b(?:company|startup|firm|brand|player|investor|founder|vendor|fund|grant|client|customer|competitor) (?-i:[A-Z])\b(?![.\w&])|\b(?:competitors?|incumbents?|rivals?|peers?|listed players?|case study|ex-\w+|formerly|previously (?:at|led|built|raised|founded|scaled)|(?:last|previous|prior|earlier) (?:startup|company|venture)|(?:industry|sector|market|TAM|SAM|SOM)(?! (?:place|leader|share|launch|entry|fit))|(?:shops?|stores?|clients?|customers?|merchants?) (?:grew|doubled|tripled|increased) (?:their|its))\b", re.I)
 _SUBJECT = re.compile(r"^\W*((?:[A-Z][\w&.'’-]*\s+){1,4})(?:has|had|have|does|did|makes?|made|clocked|grew|raised|crossed|serves?|earned|reported|posted|scaled|doubled|led)\b")
 _US = re.compile(r"\b(?:we|our|us)\b", re.I)
 
@@ -188,7 +188,7 @@ def unread_numbers(pages, claims, pack):
 
 
 # The small reader goes by the look of a sentence, so code asks for the word that must be there and for none that changes the meaning.
-_NOT = re.compile(r"\b(?:no|not|nil|zero|none|never|nothing|nobody|without|free|neither|nor|0|clean|clear|cleared|spotless|unblemished|repaid|settled|closed|unlevered|fully|entirely|solely|purely|only)\b|n't\b|n\u2019t\b", re.I)
+_NOT = re.compile(r"\b(?:no|not|nil|zero|none|never|nothing|nobody|without|free|debtless|neither|nor|0|clean|clear|cleared|spotless|unblemished|repaid|settled|closed|unlevered|fully|entirely|solely|purely|only)\b|n't\b|n\u2019t\b", re.I)
 _PART = r"\bmonth(?:ly|s)?\b(?<!12 months)(?<!twelve months)|\bMoM\b|\bQoQ\b|\bquarter|\bweek|\bQ[1-4]\b|\bH[12]\b|\bdaily\b|\bper day\b"
 _OTHER_TOPIC = r"\b(?:TAM|SAM|SOM|CAGR|market|industry|sector|category|competitors?|rivals?|incumbents?|peers?|GMV|ARR|MRR|LTV|CAC|AOV|ACV|EBITDA|valuation|pre.?money|post.?money (?:valuation|of)|target(?:ing|ed)?|goal|aim(?:ing)?|plan(?:ned|ning)?|projected|expect(?:ed)?|forecast|will|pipeline|waitlist(?:ed)?|trials?|pilots?|LOIs?|demos?|leads?|enquir\w+|proposals?|interview\w*|survey\w*|talks|tax|GST)\b"
 _NEEDS = {  # kind: (one of these words must be there, none of these may be)
@@ -198,24 +198,24 @@ _NEEDS = {  # kind: (one of these words must be there, none of these may be)
                _PART + r"|\b(?:users?|downloads|traffic|orders?|team|headcount|installs|sign.?ups?|visitors|footfall|followers|website|listings|volume|production|capacity|costs?|expenses?|prices?|churn|burn|CAC|margins?|discount|retention|engagement|exports|wastage|returns|errors|time|equity|stake|shares?|farmers|sellers|merchants|stores|customers?|clients|profits?|efficiency|accuracy|conversion|(?:down|fell|dropped|cut|reduced|less|lower|fewer|cheaper|faster))\b"),
     "customers": (r"\b(?:customers?|clients?|pay\w*|paid|subscri\w+|accounts?|serv\w+|bill\w*|invoic\w+|contracts?|licen[cs]es|memberships?|members|trust\w*|used by|use us|chosen|relied|loved|buy|bought|signed|onboard\w*|on board|acquired|converted|won|landed|enrolled|added|running (?:in|at)|installed|deployed|in use|on our (?:platform|list|books|roster)|logos|with us|work with|cater|supply|support|(?:schools|hospitals|companies|businesses|firms|stores|shops|merchants|brands|clinics|restaurants|retailers|enterprises|SMEs|MSMEs|kiranas|farmers|households|families|banks|teams|organisations|offices|factories|hotels) (?:on|use|run|are|live|rely|depend))\b",
                   r"\b(?:free|cities|towns|states|countries|employees|staff|people on|engineers|partners|vendors|suppliers|distributors|patents|awards|downloads|registered users|visitors|followers|in india|in the country|need|could|should|face|lack|cannot|out of|in \d[\d,]* (?:customers|clients)|per ?cent|come back|recommend|lost|charge|before|shown|demo|renew|save|hours|years|per (?:day|month)|orders|deliveries|transactions|units|loans|cases|documents|students trained|interested|interest|discussion|unpaid|surveyed|asked|spoke|tested)\b"),
-    "founder_shareholding": (r"\b(?:founders?'?|co-?founders?|founding|promoters?'?|(?:our |the )(?:leadership|leadership team|original team)|both of us|(?:two|three) of us|we (?:two|three|both|jointly|together|still|collectively|own|hold|control|retain|keep))\b",
+    "founder_shareholding": (r"\b(?:founders?'?|co-?founders?|founding|promoters?'?|(?:our |the )(?:leadership|leadership team|original team)|team (?:owns|holds|controls|keeps|retains)|both of us|(?:two|three) of us|we (?:two|three|both|jointly|together|still|collectively|own|hold|control|retain|keep))\b",
                              r"\b(?:years?|time|experience|IIT|pledge\w*|grew|growth|sales|revenue|margin|discount|women|fail|say|raising|offer\w*|dilut(?:e|ing)|market|salary|commission|of startups|market share)\b"),
     "no_debt": (r"\b(?:debts?|debtless|liabilities|(?:entirely|all|fully|wholly|100%|purely|only) equity|loans?|borrow\w*|leverage|unlevered|unleveraged|owe[sd]?|lenders?|EMIs?|creditors?|overdrafts?|cash credit|bank dues|dues|credit (?:line|from)|bank (?:money|finance|credit|to repay)|(?:money|funds|finance|rupee|paisa|anything|dues) (?:from|to|owed to) (?:any |a |the )?(?:banks?|lenders?|NBFCs?|financial institutions?))\b",
                 r"\b(?:collateral|paperwork|disburs\w+|for (?:farmers|students|MSMEs|kirana\w*|women|small|shops|borrowers|gig|traders|truckers|customers)|approv\w+|reject\w*|instant|interest.free|zero.interest|no.cost|farmers|borrowers|gig workers|students|small shops|kiranas|families|competitors|startups|help|helps|recover\w*|collection|platform|software|cannot|access|gold loans|hidden|branch|bad debts?|technical debt|tech debt|overdue|customers|guarantors?|credit score)\b"),
     "no_litigation": (r"\b(?:litigat\w*|lawsuits?|suits?|sued|suing|court|courts|courtroom|tribunal|disputes?|cases?|legal|legally|arbitration\w*)\b",
                       r"\b(?:help|helps|settle|settles|resolve|resolves|cut|cuts|reduce|reduces|track|tracks|predict\w*|avoid|avoids|automat\w*|manage|manages|for (?:lawyers|banks|MSMEs|law firms|farmers)|lawyers|platform|software|tool|online|use cases?|edge cases?|worst case|best case|business case|case study|legal team|legal help|legal access|legal advice|farmers|customers say|every year|crore|lakh|with a vendor)\b"),
     "incorporated": (r"\b(?:incorporat\w*|regist\w+|formed|formation|found(?:ed|ing)|establish\w*|est\.?|estd\.?|set up|setting up|started|start|created|constituted|born|birth|began|commenced|came into|dates? back|dates? from|goes back|traces? back|traces|since|inception|operations?|in business|existence|private limited|pvt|company|entity|COI|CIN|converted|kicked off|opened its doors)\b",
-                     r"\b(?:product|GST|DPIIT|ISO|patents?|trademarks?|awards?|office|app|beta|MVP|pilot|store|website|profitab\w+|customers?|clients?|sales|sale|revenue|exports?|hire|hiring|moved|defects|came into force|round|seed|series|series a|policy|scheme|act|law|rules?|mission|competitor|rival|incumbent|industry|market|sector|college|graduat\w+|IIT|IIM|class of|worked|joined|left|met|quit|earlier|previous|first|he|she|founder|CEO|CTO|funding|raised|accelerator|expanded|launch\w*|certified|marked|compliant|licen[cs]\w*|team of|break.?even|by|before|until|till|awarded|featured|warehouse|factory|plant|branch|operations in (?!the year|\d)\w+|members?)\b(?<!companies act)"),
-    "funding_raised": (r"\b(?:raised?|raises|raise|secured|received|invest\w*|infus\w*|put in|put|pumped|backed|funding|funds?|funded|round|equity|capital|share (?:sale|issue|issuance)|angels?|investors?|VCs|seed|pre-seed|cheques?|money|shares|contributed|HNIs|syndicate|backers|gave us|wired|bet|financing|fund.?rais\w*|investments?)\b",
+                     r"\b(?:product|GST|DPIIT|ISO|patents?|trademarks?|awards?|office|app|beta|MVP|pilot|store|website|profitab\w+|customers?|clients?|sales|sale|revenue|exports?|hire|hiring|moved|defects|came into force|round|seed|series|series a|policy|scheme|act|law|rules?|(?<!with a )mission|competitor|rival|incumbent|industry|market|sector|college|graduat\w+|IIT|IIM|class of|worked|joined|left|met|quit|earlier|previous|first|he|she|founder|CEO|CTO|funding|raised|accelerator|expanded|launch\w*|certified|marked|compliant|licen[cs]\w*|team of|break.?even|by|before|until|till|awarded|featured|warehouse|factory|plant|branch|operations in (?!the year|\d)\w+|members?)\b(?<!companies act)"),
+    "funding_raised": (r"\b(?:attract\w*|strategic partners|raised?|raises|raise|secured|received|invest\w*|infus\w*|put in|put|pumped|backed|funding|funds?|funded|round|equity|capital|share (?:sale|issue|issuance)|angels?|investors?|VCs|seed|pre-seed|cheques?|money|shares|contributed|HNIs|syndicate|backers|gave us|wired|bet|financing|fund.?rais\w*|investments?)\b",
                        r"\b(?:grants?|prize|award|loans?|debt|borrow\w*|raising|seeking|asking|looking|need|ask|valuation|pre.?money|spent|spend|R&D|our own|own money|savings|own pocket|working capital|competitor|rival|for (?:customers|clients|farmers)|tender|contract|purchase|government|sales|revenue|turnover|customers|marketing|salaries|machinery|inventory|per|AUM|under management|sum insured|founders? (?:have |)(?:put|invest\w*)|we (?:have |)invest\w*|(?:invested|put) (?:in|into) (?:R&D|product|tech\w*|a |the |new |machin\w*))\b"),
 }
 _NEEDS = {k: (re.compile(a, re.I), re.compile(b, re.I)) for k, (a, b) in _NEEDS.items()}
 _OTHER_TOPIC = re.compile(_OTHER_TOPIC, re.I)
 _BESIDE = {  # a rule's word is there, but the figure is about something else
-    "growth": re.compile(r"\b(?:lowered|reduced|shrank|trimmed)\b|^(?!.*\b(?:sales|revenues?|turnover|top.?line|income|billings?|business)\b).*\b(?:users|downloads|traffic|orders|headcount|team size|app installs|sign.?ups|visitors|footfall|followers|listings|order volume|enquiries|production|costs?|expenses|prices?|churn|burn|CAC|wastage|engagement|website visits|footprint|emissions|runway|waste|time|turnaround|category|sector|industry|market|segment|economy|demand)\b", re.I),
+    "growth": re.compile(r"\b(?:lowered|reduced|shrank|trimmed)\b|^(?!.*\b(?:sales|revenues?|turnover|top.?line|income|billings?|business)\b).*\b(?:users|downloads|traffic|orders|headcount|team size|app installs|sign.?ups|visitors|footfall|followers|listings|order volume|enquiries|production|costs?|expenses|prices?|churn|burn|CAC|wastage|engagement|website visits|footprint|emissions|runway|waste|time|turnaround|category|sector|industry|market|segment|economy|demand|trials?|enrol\w*)\b", re.I),
     "customers": re.compile(r"\b(?:survey\w*|interview\w*|spoke to|talked to|polled|out of \d|will (?:have|reach|add)|plan to|aim(?:ing)?|targeting|going to|waitlist|for free|on (?:a )?(?:free )?trial|have shown|signed up for (?:a )?demo|could|asked \d|before building|\d[\d,]* in \d|repeat customers|per customer)\b|%\s+(?:of|repeat)|per ?cent (?:of|repeat)", re.I),
-    "funding_raised": re.compile(r"\b(?:last|previous|earlier|first) (?:startup|company|venture)\b", re.I),
-    "incorporated": re.compile(r"\b(?:GST|trademark|patent|DPIIT|MSME|udyam|ISO|policy|scheme|act (?:was|came)|rule|regulation|mission|competitor|rival|incumbent)\b", re.I),
+    "funding_raised": re.compile(r"\b(?:last|previous|prior|earlier|first) (?:startup|company|venture)\b", re.I),
+    "incorporated": re.compile(r"\b(?:GST|trademark|patent|DPIIT|MSME|udyam|ISO|policy|scheme|act (?:was|came)|rule|regulation|(?<!with a )mission|competitor|rival|incumbent)\b", re.I),
 }
 SURE = 0.15  # how sure the small reader must be
 
@@ -243,7 +243,7 @@ def _single(unit, line, pack):
 
 def _main(line):
     """The part of a slide line that states the fact, without the comment after a dash: "Funding received: 2 Cr - onwards!"."""
-    head = re.split(r"\s+[\u2013\u2014-]+\s+|,\s+(?=(?:thanks|no hype|and (?:we|the)|so|now|pure|which|while)\b)", line, maxsplit=1)[0].strip()
+    head = re.split(r"\s+[\u2013\u2014-]+\s+|,\s+(?=(?:thanks|no hype|and (?:we|the)|so|now|pure|which|while|beating|driven|fuell?ed|led|aiming|ensuring|enabling|reinforcing)\b)", line, maxsplit=1)[0].strip()
     return head if len(head) > 3 and head != line and (re.search(r"\d", head) or (_NOT.search(head) and not re.search(r"\d", line))) else line
 
 
@@ -500,6 +500,7 @@ _SAID = {
 }
 _SAID = {k: (re.compile(a, re.I), re.compile(b, re.I)) for k, (a, b) in _SAID.items()}
 _NEWER, _OLDER = re.compile(r"\b(?:current|this|latest|reporting) (?:financial |fiscal )?(?:year|period)|\bcurrent (?:sales|revenue|turnover)|\b(?:sales|revenue|turnover) this year", re.I), re.compile(r"\b(?:previous|prior|last|preceding|earlier|past)\b(?: (?:financial |fiscal )?(?:year|period))?|\b(?:the )?year (?:before|earlier)\b|\bprior\b", re.I)
+_FROM = re.compile(r"\b(?:up|rose|risen|grew|grown|increased?|improved|moved|climbed|down|fell|fallen|decreased?|declined?|against|compared (?:with|to)|versus|vs)\b[^\d]{0,25}\s*\d", re.I)
 _DATES = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)?[\s./-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,./-]+(?:20)?\d\d\b|\b\d{1,2}[./-]\d{1,2}[./-](?:20)?\d\d\b|\b(?:note|sec(?:tion)?|schedule|annexure|page|item|question|q|no|ref|sl|sr|point)\.?\s*(?:no\.?\s*)?[:#]?\s*\d+[a-z]?\b|^\W*\(?\d{1,2}[.):]\s+", re.I)
 
 
@@ -521,6 +522,8 @@ def _statements(lines):
 
 def _told(key, text, pack, scale, newest):
     """[(value, text, period)] that one statement gives for one kind of fact."""
+    text = re.sub(r"\b(?:statement of )?profit (?:and|&) loss(?: (?:statement|account))?\b", "accounts", text, flags=re.I)
+    text = re.sub(r"\b\d+(?=\s+(?:private|pvt|limited|ltd|llp|labs|technolog\w+|solutions|ventures|foods|studios?)\b)", "", text, flags=re.I)  # "Studio 3 Private Limited"
     must, mustnt = _SAID[key]
     if not must.search(text) or mustnt.search(text):
         return []
@@ -562,7 +565,7 @@ def _told(key, text, pack, scale, newest):
     older = f"FY{int(newest[2:]) - 1}" if newest else None
     if len(values) == len(years) and values:
         return [(v, None, y) for v, y in zip(values, years)]
-    if len(values) == 2 and _OLDER.search(bare) and newest:
+    if len(values) == 2 and newest and (_OLDER.search(bare) or _FROM.search(bare[cells[0][1]:])):
         first = years[0] if years else newest
         return [(values[0], None, first), (values[1], None, f"FY{int(first[2:]) - 1}")]
     if len(values) == 1 and newest and not years:
